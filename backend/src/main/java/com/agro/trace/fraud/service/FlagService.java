@@ -1,5 +1,6 @@
 package com.agro.trace.fraud.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.common.domain.FlagSeverity;
 import com.agro.trace.common.dto.PagedResponse;
 import com.agro.trace.common.exception.EntityNotFoundException;
@@ -13,7 +14,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -22,6 +25,7 @@ import java.util.UUID;
 public class FlagService {
 
     private final FlagRepository flagRepository;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     @Transactional
     public Flag createFlag(String flagType, FlagSeverity severity, String entityType, String entityId,
@@ -44,31 +48,49 @@ public class FlagService {
         log.warn("Flag created: {} type={} entity={}:{} severity={}",
                 flagId, flagType, entityType, entityId, severity);
 
+        // Anchor the flag on-chain so the investigation trail is tamper-evident.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("flagId", flagId);
+        anchorPayload.put("flagType", flagType);
+        anchorPayload.put("severity", severity != null ? severity.name() : null);
+        anchorPayload.put("entityType", entityType);
+        anchorPayload.put("entityId", entityId);
+        anchorPayload.put("actorUuid", actorUuid);
+
+        var anchorRef = blockchainAnchorService.anchorFlag(flagId, flagType, actorUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            flag.setBlockchainRef(chainRef);
+            flag = flagRepository.save(flag);
+        }
+
         return flag;
     }
 
     @Transactional
-    public Flag assignInvestigator(Long flagId, String investigatorUuid) {
-        Flag flag = flagRepository.findById(flagId)
-                .orElseThrow(() -> new EntityNotFoundException("Flag", String.valueOf(flagId)));
+    public Flag assignInvestigator(String flagId, String investigatorUuid) {
+        Flag flag = findByFlagId(flagId);
         flag.setAssignedInvestigatorUuid(investigatorUuid);
         flag.setStatus("INVESTIGATING");
         return flagRepository.save(flag);
     }
 
     @Transactional
-    public Flag resolveFlag(Long flagId, String resolution) {
-        Flag flag = flagRepository.findById(flagId)
-                .orElseThrow(() -> new EntityNotFoundException("Flag", String.valueOf(flagId)));
+    public Flag resolveFlag(String flagId, String resolution) {
+        Flag flag = findByFlagId(flagId);
         flag.setStatus("RESOLVED");
         flag.setResolution(resolution);
         flag.setResolvedAt(Instant.now());
         return flagRepository.save(flag);
     }
 
-    public Flag getFlag(Long id) {
-        return flagRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Flag", String.valueOf(id)));
+    public Flag getFlag(String flagId) {
+        return findByFlagId(flagId);
+    }
+
+    private Flag findByFlagId(String flagId) {
+        return flagRepository.findByFlagId(flagId)
+                .orElseThrow(() -> new EntityNotFoundException("Flag", flagId));
     }
 
     public PagedResponse<Flag> getAllFlags(Pageable pageable) {

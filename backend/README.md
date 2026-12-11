@@ -43,8 +43,9 @@ mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS agro_trace_dev;"
 cp .env.example .env
 # Edit .env with your credentials
 
-# Run with Maven
-mvn clean spring-boot:run -Dspring-boot.run.profiles=dev
+# Run with Maven. Demo accounts and sample data are seeded on startup when
+# APP_DEMO_SEED=true is set in .env (off by default).
+mvn spring-boot:run
 
 # Or with Docker Compose
 docker-compose up -d

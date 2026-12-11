@@ -3,7 +3,7 @@ spring:
     name: agro-trace-backend
 
   datasource:
-    url: jdbc:mysql://localhost:3306/AGRISAFE
+    url: ${DB_URL:jdbc:mysql://localhost:3306/agrisafe?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8&rewriteBatchedStatements=true}
     username: ${DB_USERNAME:agro_trace_user}
     password: ${DB_PASSWORD:agro_trace_pass}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -33,6 +33,25 @@ spring:
           sharedCache:
             mode: ENABLE_SELECTIVE
 
+  mail:
+    # Real SMTP delivery for email OTPs. Disabled by default: the OTP then
+    # falls back to the backend log so local demos work with zero config.
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          # Bounded waits: a hung SMTP server must degrade into retries,
+          # never into a stuck request thread.
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -40,7 +59,6 @@ spring:
     baseline-version: 0
     out-of-order: false
     validate-on-migrate: true
-
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -67,11 +85,39 @@ server:
 
 # JWT Configuration
 app:
+  flyway:
+    # Set APP_FLYWAY_REPAIR_ON_BOOT=true once if the database's schema-history
+    # checksums drift from the migration scripts on disk (e.g. a restored dump).
+    repair-on-boot: ${APP_FLYWAY_REPAIR_ON_BOOT:false}
+
   jwt:
     access-token-expiration: 900000       # 15 minutes
     refresh-token-expiration: 2592000000  # 30 days
     issuer: agro-trace-backend
     secret: ${JWT_SECRET:bXlTZWNyZXRLZXlTZWNyZXRLZXlTZWNyZXRLZXlTZWNyZXRLZXk=}
+
+  mail:
+    # true → send OTPs over real SMTP (spring.mail.* above, MAIL_* env vars).
+    # false/missing → mock provider: no email leaves the machine, the OTP is
+    # written to the backend log instead.
+    enabled: ${MAIL_ENABLED:false}
+    from: ${MAIL_FROM:}
+    # Cosmetic sender name shown by most mail apps: "AgriSafe <you@gmail.com>".
+    from-name: ${MAIL_FROM_NAME:AgriSafe}
+    # Circuit breaker for provider daily quotas. Consumer Gmail caps at
+    # ~500 recipients/day — 450 leaves headroom. Raise (or set 0 = unlimited)
+    # when MAIL_HOST points at SES/Resend/SendGrid/Postmark.
+    daily-limit: ${MAIL_DAILY_LIMIT:450}
+    # Reserved/test domains (RFC 2606 plus local QA fixtures) are logged, not
+    # emailed: bounces to these addresses damage the sender's reputation.
+    # Comma-separated; a leading dot matches any subdomain.
+    blocked-domains: ${MAIL_BLOCKED_DOMAINS:example.com,example.net,example.org,.test,.invalid,.local,.localhost,demo.agrisafe.in}
+
+  cors:
+    # Browser origins allowed to call the API cross-origin. Comma-separated.
+    # The Vite dev proxy makes same-origin calls in normal dev, so this only
+    # matters when the frontend is hosted on a different origin.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
 
   security:
     pin-hash-type: ARGON2ID
@@ -79,8 +125,16 @@ app:
     pin-lockout-duration-minutes: 30
     otp-length: 6
     otp-expiration-minutes: 10
-    otp-rate-limit-per-mobile: 3
-    otp-rate-limit-window-minutes: 60
+    # OTP abuse controls (layered): per-email cooldown + hourly cap (durable,
+    # DB-backed) and a per-IP hourly cap (in-memory). Generous for real users;
+    # stops inbox flooding and address spraying.
+    otp-cooldown-seconds: ${OTP_COOLDOWN_SECONDS:30}
+    otp-max-per-hour: ${OTP_MAX_PER_HOUR:10}
+    otp-max-per-ip-per-hour: ${OTP_MAX_PER_IP_PER_HOUR:30}
+    # Require a fresh email-verification token at login (step-up). Keep false
+    # until a dedicated transactional mail provider is configured — when true,
+    # an email outage would lock every user out.
+    login-require-otp: ${LOGIN_REQUIRE_OTP:false}
 
   qr:
     credential-rotation-minutes: 1440     # 24 hours
@@ -90,10 +144,44 @@ app:
     default-geofence-radius-meters: 100
 
   blockchain:
-    enabled: false
-    outbox-poll-interval-ms: 5000
-    max-retry-attempts: 5
-    target-network: POLYGON_AMOY_TESTNET
+    # Off by default so the app boots without any chain credentials.
+    # Set BLOCKCHAIN_ENABLED=true (and the vars below) to go on-chain.
+    enabled: ${BLOCKCHAIN_ENABLED:false}
+    target-network: ${BLOCKCHAIN_TARGET_NETWORK:POLYGON_AMOY_TESTNET}
+    contract-address: ${BLOCKCHAIN_CONTRACT_ADDRESS:}
+    rpc-url: ${POLYGON_AMOY_RPC_URL:}
+    private-key: ${BLOCKCHAIN_PRIVATE_KEY:}
+    chain-id: ${BLOCKCHAIN_CHAIN_ID:80002}
+    # Who signs the chain writes.
+    #   web3j    → sign locally with the private key above
+    #   thirdweb → the thirdweb transaction API signs from a sponsored smart
+    #              account, so no private key has to live on this server
+    submitter: ${BLOCKCHAIN_SUBMITTER:web3j}
+    # Gas price in wei. Polygon Amoy accepts legacy transactions cheaply.
+    gas-price: ${BLOCKCHAIN_GAS_PRICE:30000000000}
+    gas-limit: ${BLOCKCHAIN_GAS_LIMIT:3000000}
+    # thirdweb transaction API (only used when submitter=thirdweb)
+    thirdweb:
+      base-url: ${THIRDWEB_BASE_URL:https://api.thirdweb.com}
+      secret-key: ${THIRDWEB_SECRET_KEY:}
+      client-id: ${THIRDWEB_CLIENT_ID:}
+      # The sponsored smart account that signs — NOT the plain server wallet
+      # address: Polygon Amoy rejects the EIP-7702 account path.
+      from-address: ${THIRDWEB_FROM_ADDRESS:}
+      timeout-ms: ${THIRDWEB_TIMEOUT_MS:120000}
+      poll-interval-ms: ${THIRDWEB_POLL_INTERVAL_MS:2000}
+    # How long the backend waits for the receipt of a confirmed transaction.
+    receipt-timeout-ms: ${BLOCKCHAIN_RECEIPT_TIMEOUT_MS:60000}
+    receipt-poll-interval-ms: ${BLOCKCHAIN_RECEIPT_POLL_INTERVAL_MS:1500}
+    # false  → a chain failure never breaks the product flow; the event is
+    #           parked in blockchain_outbox and retried.
+    # true   → a chain failure aborts the surrounding business transaction.
+    fail-on-error: ${BLOCKCHAIN_FAIL_ON_ERROR:false}
+    retry-interval-ms: ${BLOCKCHAIN_RETRY_INTERVAL_MS:60000}
+    max-retries: ${BLOCKCHAIN_MAX_RETRIES:5}
+    # On-chain counterparty used for participants without a linked wallet.
+    # Empty → the relayer wallet's own address.
+    fallback-counterparty-address: ${BLOCKCHAIN_FALLBACK_COUNTERPARTY_ADDRESS:}
 
   testing:
     simulated-mode: true
@@ -132,12 +220,20 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,env,prometheus
+        # NOTE: 'env' is deliberately NOT exposed — it can leak configuration
+        # values (including overrides of secrets) to any caller who reaches it.
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when-authorized
       probes:
         enabled: true
+  health:
+    mail:
+      # The mail health indicator opens an SMTP connection (TLS + auth to
+      # smtp.gmail.com) on EVERY /actuator/health call — measured at ~2s
+      # per call and failing (503) under load. Health must stay cheap.
+      enabled: false
   metrics:
     export:
       prometheus:

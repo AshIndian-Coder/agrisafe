@@ -24,8 +24,12 @@ public class ManufacturerController {
     @PostMapping("/lots")
     public ResponseEntity<ApiResponse<ManufacturerLotResponse>> createManufacturerLot(
             @Valid @RequestBody ManufacturerLotCreateRequest request,
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
             Authentication authentication) {
-        var response = manufacturerService.createManufacturerLot(request, authentication.getName());
+        var response = manufacturerService.createManufacturerLot(request, authentication.getName(),
+                latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
+                longitude != null ? java.math.BigDecimal.valueOf(longitude) : null);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.created(response));
     }

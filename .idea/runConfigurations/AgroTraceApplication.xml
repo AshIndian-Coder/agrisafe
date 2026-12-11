@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="AgroTraceApplication" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <module name="agro-trace-backend" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.agro.trace.AgroTraceApplication" />
+    <!-- backend/ so that backend/.env (real SMTP, secrets) and backend/logs/
+         are found no matter where the IDE itself was opened from. -->
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/backend" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

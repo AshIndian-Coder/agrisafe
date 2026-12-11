@@ -110,6 +110,15 @@ public class User extends BaseEntity {
     @Column(name = "functional_type", length = 32)
     private String functionalType;
 
+    /**
+     * Polygon (Amoy) wallet address of this participant, used as the
+     * on-chain counterparty when a custody event is anchored.
+     * Nullable — participants without a linked wallet fall back to the
+     * relayer address.
+     */
+    @Column(name = "wallet_address", length = 42)
+    private String walletAddress;
+
     public void incrementPinAttempts() {
         this.pinAttempts++;
     }

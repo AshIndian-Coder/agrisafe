@@ -1,5 +1,9 @@
 package com.agro.trace.consumer.service;
 
+import com.agro.trace.blockchain.BlockchainChainIndex;
+import com.agro.trace.blockchain.BlockchainProperties;
+import com.agro.trace.blockchain.domain.BlockchainOutboxEntry;
+import com.agro.trace.blockchain.repository.BlockchainOutboxRepository;
 import com.agro.trace.common.domain.LotStatus;
 import com.agro.trace.common.domain.TestResult;
 import com.agro.trace.common.exception.EntityNotFoundException;
@@ -26,6 +30,8 @@ public class ConsumerService {
     private final ProductRepository productRepository;
     private final TraceEventRepository traceEventRepository;
     private final TestRecordRepository testRecordRepository;
+    private final BlockchainProperties blockchainProperties;
+    private final BlockchainOutboxRepository outboxRepository;
 
     public ProductVerificationResponse verifyProduct(String qrToken) {
         // Try to find a lot by QR
@@ -72,6 +78,8 @@ public class ConsumerService {
         List<TraceEvent> events = traceEventRepository
                 .findByObjectTypeAndObjectIdOrderByEventTimestampAsc("LOT", lot.getLotId());
 
+        String blockchainStatus = blockchainStatus(lot);
+
         return new ProductVerificationResponse(
                 verificationStatus,
                 product != null ? product.getProductName() : "Unknown",
@@ -82,8 +90,32 @@ public class ConsumerService {
                 retailerReceived,
                 recalled,
                 reason,
-                events.size()
+                events.size(),
+                blockchainStatus,
+                lot.getBlockchainRef()
         );
+    }
+
+    /**
+     * The real on-chain anchoring state of the lot.
+     *
+     * <p>Deliberately independent from {@code traceabilityComplete}: a lot can
+     * have a complete paper trail without ever having been anchored on-chain.
+     */
+    private String blockchainStatus(Lot lot) {
+        if (!blockchainProperties.isEnabled()) {
+            return "DISABLED";
+        }
+        if (lot.getBlockchainRef() != null && !lot.getBlockchainRef().isBlank()) {
+            return "ANCHORED";
+        }
+        boolean queued = outboxRepository
+                .findByEventTypeAndAggregateTypeAndAggregateIdOrderByIdAsc(
+                        BlockchainOutboxEntry.EventType.LOT_CREATED.name(),
+                        BlockchainChainIndex.AGGREGATE_LOT, lot.getLotId())
+                .stream()
+                .anyMatch(e -> BlockchainOutboxEntry.Status.PENDING.name().equals(e.getStatus()));
+        return queued ? "QUEUED" : "NOT_ANCHORED";
     }
 
     public List<TraceEvent> getProductTraceSummary(String qrToken) {
@@ -102,9 +134,9 @@ public class ConsumerService {
     }
 
     private boolean hasQualityPassed(Lot lot) {
-        var testRecords = testRecordRepository
-                .findByObjectTypeAndObjectIdAndResult("LOT", lot.getLotId(), "FAIL");
-        return testRecords.isEmpty();
+        var failedRecords = testRecordRepository
+                .findByObjectTypeAndObjectIdAndResult("LOT", lot.getLotId(), TestResult.FAIL);
+        return failedRecords.isEmpty();
     }
 
     private boolean isProductBlocked(Lot lot) {

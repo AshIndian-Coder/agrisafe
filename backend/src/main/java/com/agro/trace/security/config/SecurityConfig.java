@@ -2,6 +2,7 @@ package com.agro.trace.security.config;
 
 import com.agro.trace.security.filter.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -32,53 +33,96 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final SecurityProperties securityProperties;
 
+    /** Browser origins allowed to call the API (comma-separated, CORS_ALLOWED_ORIGINS). */
+    @Value("${app.cors.allowed-origins:http://localhost:5173}")
+    private String allowedOrigins;
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.deny())
+                .contentTypeOptions(contentType -> { })
+                .referrerPolicy(referrer -> referrer.policy(
+                    org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
             .httpBasic(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Distinguish "not signed in / token expired" (401) from "signed in but
+            // wrong role" (403). Without this both come back as 403 and clients
+            // cannot tell that they should refresh the session instead of
+            // showing a permission error.
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(401);
+                    response.setContentType("application/json");
+                    response.getWriter().write(
+                        "{\"success\":false,\"status\":401,\"code\":\"UNAUTHORIZED\","
+                            + "\"message\":\"Sign in required or session expired\"}");
+                })
+                .accessDeniedHandler((request, response, deniedException) -> {
+                    response.setStatus(403);
+                    response.setContentType("application/json");
+                    response.getWriter().write(
+                        "{\"success\":false,\"status\":403,\"code\":\"FORBIDDEN_ACCESS\","
+                            + "\"message\":\"Your role is not permitted for this operation\"}");
+                }))
             .authorizeHttpRequests(auth -> auth
                 // Public endpoints
+                // PIN step-up must be authenticated, so it is declared before
+                // the /auth/** catch-all below.
+                .requestMatchers(HttpMethod.POST, "/auth/verify-pin").authenticated()
                 .requestMatchers("/auth/**").permitAll()
                 .requestMatchers("/public/**").permitAll()
                 .requestMatchers("/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
 
+                // NOTE: DB stores role names WITH ROLE_ prefix (e.g. ROLE_FARMER).
+                // hasRole("X") adds ROLE_ prefix → would look for ROLE_ROLE_X.
+                // So we use hasAuthority() to match the exact DB value.
+
                 // Farmer endpoints
-                .requestMatchers("/farmer/**").hasRole("FARMER")
+                .requestMatchers("/farmer/**").hasAuthority("ROLE_FARMER")
 
                 // Agent endpoints
-                .requestMatchers("/agents/**").hasAnyRole("COLLECTING_AGENT", "TESTING_AGENT", "NODAL_CENTER_AGENT")
+                .requestMatchers("/agents/**").hasAnyAuthority("ROLE_COLLECTING_AGENT", "ROLE_TESTING_AGENT", "ROLE_NODAL_CENTER_AGENT")
 
                 // Supplier endpoints
-                .requestMatchers("/suppliers/**").hasRole("SUPPLIER")
+                .requestMatchers("/suppliers/**").hasAuthority("ROLE_SUPPLIER")
 
                 // Manufacturer endpoints
-                .requestMatchers("/manufacturers/**").hasRole("MANUFACTURER_EMPLOYEE")
+                .requestMatchers("/manufacturers/**").hasAuthority("ROLE_MANUFACTURER_EMPLOYEE")
 
                 // Distributor endpoints
-                .requestMatchers("/distributors/**").hasAnyRole("DISTRIBUTOR_EMPLOYEE")
+                .requestMatchers("/distributors/**").hasAnyAuthority("ROLE_DISTRIBUTOR_EMPLOYEE")
 
                 // Retailer endpoints
-                .requestMatchers("/retailers/**").hasRole("RETAILER")
+                .requestMatchers("/retailers/**").hasAuthority("ROLE_RETAILER")
 
                 // Government endpoints
-                .requestMatchers("/government/**").hasAnyRole("GOVERNMENT_EMPLOYEE", "GOVERNMENT_INVESTIGATOR")
+                .requestMatchers("/government/**").hasAnyAuthority("ROLE_GOVERNMENT_EMPLOYEE", "ROLE_GOVERNMENT_INVESTIGATOR")
 
                 // Lot endpoints
                 .requestMatchers("/lots/**").authenticated()
 
-                // QR endpoints
+                // QR endpoints. The PNG itself only encodes the random QR id
+                // (already public on the printed label) and is loaded by an
+                // <img> tag, which cannot attach the Bearer token.
+                .requestMatchers(HttpMethod.GET, "/qr/*/image").permitAll()
                 .requestMatchers("/qr/**").authenticated()
 
                 // Testing endpoints
-                .requestMatchers("/testing/**").hasAnyRole("TESTING_AGENT", "GOVERNMENT_EMPLOYEE")
+                .requestMatchers("/testing/**").hasAnyAuthority("ROLE_TESTING_AGENT", "ROLE_GOVERNMENT_EMPLOYEE")
 
                 // Organization endpoints
                 .requestMatchers("/organizations/**").authenticated()
+
+                // Participant wallet linking — any authenticated role.
+                // A participant publishes their own public Polygon address;
+                // private keys are never accepted by the API.
+                .requestMatchers("/users/**").authenticated()
 
                 // Product endpoints
                 .requestMatchers("/products/**").permitAll()
@@ -87,7 +131,7 @@ public class SecurityConfig {
                 .requestMatchers("/complaints/**").authenticated()
 
                 // Actuator
-                .requestMatchers("/actuator/**").hasRole("SYSTEM_ADMIN")
+                .requestMatchers("/actuator/**").hasAuthority("ROLE_SYSTEM_ADMIN")
 
                 .anyRequest().authenticated()
             )
@@ -99,7 +143,16 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("*"));
+        // Explicit origins from configuration (never "*")...
+        configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList());
+        // ...plus any local dev port: Vite picks 5173, 5174, ... depending on
+        // what is already running, and the API uses Bearer tokens (no cookies),
+        // so reflecting localhost origins is safe here. Production deployments
+        // should set CORS_ALLOWED_ORIGINS to their real frontend origin.
+        configuration.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Idempotency-Key", "X-Correlation-Id"));
         configuration.setExposedHeaders(Arrays.asList("X-Request-Id", "X-Correlation-Id"));

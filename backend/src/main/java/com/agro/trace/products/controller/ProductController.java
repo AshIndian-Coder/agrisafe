@@ -2,7 +2,6 @@ package com.agro.trace.products.controller;
 
 import com.agro.trace.common.dto.ApiResponse;
 import com.agro.trace.products.domain.Product;
-import com.agro.trace.products.domain.ProductVariety;
 import com.agro.trace.products.repository.ProductRepository;
 import com.agro.trace.products.repository.ProductVarietyRepository;
 import lombok.RequiredArgsConstructor;
@@ -33,8 +32,12 @@ public class ProductController {
     }
 
     @GetMapping("/{productId}/varieties")
-    public ResponseEntity<ApiResponse<List<ProductVariety>>> getProductVarieties(@PathVariable Long productId) {
-        var varieties = productVarietyRepository.findByProductIdAndActiveTrue(productId);
+    public ResponseEntity<ApiResponse<List<com.agro.trace.products.dto.ProductVarietyResponse>>> getProductVarieties(
+            @PathVariable Long productId) {
+        var varieties = productVarietyRepository.findByProductIdAndActiveTrue(productId).stream()
+                .map(v -> new com.agro.trace.products.dto.ProductVarietyResponse(
+                        v.getId(), v.getVarietyCode(), v.getVarietyName()))
+                .toList();
         return ResponseEntity.ok(ApiResponse.success(varieties));
     }
 

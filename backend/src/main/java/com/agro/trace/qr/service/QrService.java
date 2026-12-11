@@ -1,11 +1,11 @@
 package com.agro.trace.qr.service;
 
-import com.agro.trace.common.domain.FlagSeverity;
 import com.agro.trace.common.domain.QrStatus;
 import com.agro.trace.common.exception.BusinessException;
 import com.agro.trace.common.exception.EntityNotFoundException;
 import com.agro.trace.qr.domain.QrCredential;
 import com.agro.trace.qr.domain.QrScanHistory;
+import com.agro.trace.qr.dto.RotatingCodeResponse;
 import com.agro.trace.qr.repository.QrCredentialRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
@@ -27,12 +27,15 @@ import com.agro.trace.qr.repository.QrScanHistoryRepository;
 @RequiredArgsConstructor
 @Slf4j
 public class QrService {
-    private static final long ROTATION_INTERVAL_SECONDS = 30L;
+    /** The printed QR never changes; the code derived from it rotates every two seconds. */
+    private static final long ROTATION_INTERVAL_SECONDS = 2L;
+    /** Accept two windows either side for clock skew and scan latency. */
+    private static final long ROTATION_TOLERANCE_WINDOWS = 2L;
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
     private final QrCredentialRepository qrCredentialRepository;
     private final QrScanHistoryRepository qrScanHistoryRepository;
-    private final com.agro.trace.fraud.service.FlagService flagService;
+    private final QrIncidentService qrIncidentService;
 
     @Transactional
     public String generateQr(String objectType, String objectId, String stage) {
@@ -54,6 +57,14 @@ public class QrService {
     }
 
     public String getCurrentRotatingCode(String qrId) {
+        return currentRotatingCode(qrId).code();
+    }
+
+    /**
+     * The code for the current time window plus its expiry, so clients can
+     * align their countdown with the server clock.
+     */
+    public RotatingCodeResponse currentRotatingCode(String qrId) {
 
         QrCredential qr = getQrDetails(qrId);
 
@@ -69,7 +80,16 @@ public class QrService {
                 Instant.now().getEpochSecond()
                         / ROTATION_INTERVAL_SECONDS;
 
-        return generateCode(qr, timeWindow);
+        long windowEndsAtSeconds =
+                (timeWindow + 1) * ROTATION_INTERVAL_SECONDS;
+
+        return new RotatingCodeResponse(
+                qr.getQrId(),
+                generateCode(qr, timeWindow),
+                ROTATION_INTERVAL_SECONDS,
+                windowEndsAtSeconds * 1000L,
+                qr.getStatus().name()
+        );
     }
 
     private String generateCode(QrCredential qr, long timeWindow) {
@@ -117,23 +137,15 @@ public class QrService {
                 Instant.now().getEpochSecond()
                         / ROTATION_INTERVAL_SECONDS;
 
-        String currentCode =
-                generateCode(qr, currentWindow);
+        byte[] supplied = suppliedCode.getBytes(StandardCharsets.UTF_8);
 
-        if (MessageDigest.isEqual(
-                currentCode.getBytes(StandardCharsets.UTF_8),
-                suppliedCode.getBytes(StandardCharsets.UTF_8)
-        )) {
-            return true;
+        for (long offset = -ROTATION_TOLERANCE_WINDOWS; offset <= ROTATION_TOLERANCE_WINDOWS; offset++) {
+            String candidate = generateCode(qr, currentWindow + offset);
+            if (MessageDigest.isEqual(candidate.getBytes(StandardCharsets.UTF_8), supplied)) {
+                return true;
+            }
         }
-
-        String previousCode =
-                generateCode(qr, currentWindow - 1);
-
-        return MessageDigest.isEqual(
-                previousCode.getBytes(StandardCharsets.UTF_8),
-                suppliedCode.getBytes(StandardCharsets.UTF_8)
-        );
+        return false;
     }
 
     private String hashCode(String value) {
@@ -164,6 +176,21 @@ public class QrService {
 
     @Transactional
     public QrCredential consumeQr(String qrId, String consumedBy, BigDecimal latitude, BigDecimal longitude) {
+        return consumeQr(qrId, consumedBy, latitude, longitude, null, null);
+    }
+
+    /**
+     * Consumes a QR, optionally verifying the rotating code first.
+     *
+     * <p>When {@code rotatingCode} is supplied it must match the current
+     * time window (with tolerance for clock skew); a wrong code is reported
+     * as an incident and rejected. When it is absent the physical QR alone is
+     * accepted, which keeps older clients working. Callers that collected the
+     * code from the holder's screen should always pass it.
+     */
+    @Transactional
+    public QrCredential consumeQr(String qrId, String consumedBy, BigDecimal latitude, BigDecimal longitude,
+                                  String rotatingCode, String consumedByRole) {
         QrCredential qr = qrCredentialRepository.findByQrId(qrId)
                 .orElseThrow(() -> new EntityNotFoundException("QR", qrId));
 
@@ -171,10 +198,9 @@ public class QrService {
             // Create anomaly flag for replay attempt
             if (qr.getStatus() == QrStatus.CONSUMED) {
                 log.warn("QR replay attempt detected! QR: {} already consumed by {}", qrId, qr.getConsumedBy());
-                flagService.createFlag("QR_REPLAY_ATTEMPT", FlagSeverity.HIGH,
-                        "QR", qrId, consumedBy,
-                        "QR already consumed by " + qr.getConsumedBy() + " at " + qr.getConsumedAt(),
-                        "{\"qrId\":\"" + qrId + "\",\"previousConsumer\":\"" + qr.getConsumedBy() + "\"}");
+                // Own transaction: the rejection below rolls this one back otherwise.
+                qrIncidentService.reportReplay(qr, consumedBy, consumedByRole, latitude, longitude,
+                        rotatingCode != null ? hashCode(rotatingCode) : null);
                 throw new BusinessException("QR_ALREADY_CONSUMED",
                         "QR has already been consumed. This incident has been logged.", 409);
             }
@@ -188,6 +214,30 @@ public class QrService {
             throw new BusinessException("QR_EXPIRED", "QR has expired", 400);
         }
 
+        boolean codeSupplied = rotatingCode != null && !rotatingCode.isBlank();
+        if (codeSupplied && !isValidRotatingCode(qr, rotatingCode)) {
+            qrIncidentService.reportInvalidCode(qr, consumedBy, consumedByRole, latitude, longitude);
+            throw new BusinessException("QR_CODE_INVALID",
+                    "Rotating QR code is invalid or expired.", 409);
+        }
+
+        // Evidence of the handover: who scanned what, when and where.
+        QrScanHistory scan = new QrScanHistory();
+        scan.setQrId(qr.getQrId());
+        scan.setRotatingCodeHash(codeSupplied
+                ? hashCode(rotatingCode)
+                : hashCode("STATIC:" + qr.getQrId()));
+        scan.setScanTimestamp(Instant.now());
+        scan.setScannedByUuid(consumedBy);
+        scan.setScannedByRole(consumedByRole);
+        scan.setLatitude(latitude);
+        scan.setLongitude(longitude);
+        scan.setStage(qr.getStage());
+        scan.setObjectType(qr.getObjectType());
+        scan.setObjectId(qr.getObjectId());
+        scan.setResult("SUCCESS");
+        qrScanHistoryRepository.save(scan);
+
         qr.setStatus(QrStatus.CONSUMED);
         qr.setConsumedAt(Instant.now());
         qr.setConsumedBy(consumedBy);
@@ -195,7 +245,8 @@ public class QrService {
         qr.setConsumedLongitude(longitude);
 
         qr = qrCredentialRepository.save(qr);
-        log.info("QR consumed: {} by {}", qrId, consumedBy);
+        log.info("QR consumed: {} by {} (rotating code {})", qrId, consumedBy,
+                codeSupplied ? "verified" : "not supplied");
         return qr;
     }
     @Transactional
@@ -217,44 +268,8 @@ public class QrService {
         // Replay attempt
         if (qr.getStatus() == QrStatus.CONSUMED) {
 
-            String evidence = String.format(
-                    """
-                    {
-                      "qrId":"%s",
-                      "attemptedBy":"%s",
-                      "attemptedRole":"%s",
-                      "attemptedAt":"%s",
-                      "attemptedLatitude":"%s",
-                      "attemptedLongitude":"%s",
-                      "attemptedCodeHash":"%s",
-                      "originalConsumer":"%s",
-                      "originalConsumedAt":"%s",
-                      "originalLatitude":"%s",
-                      "originalLongitude":"%s"
-                    }
-                    """,
-                    qrId,
-                    consumedBy,
-                    consumedByRole,
-                    Instant.now(),
-                    latitude,
-                    longitude,
-                    rotatingCode == null ? null : hashCode(rotatingCode),
-                    qr.getConsumedBy(),
-                    qr.getConsumedAt(),
-                    qr.getConsumedLatitude(),
-                    qr.getConsumedLongitude()
-            );
-
-            flagService.createFlag(
-                    "QR_REPLAY_ATTEMPT",
-                    FlagSeverity.HIGH,
-                    "QR",
-                    qrId,
-                    consumedBy,
-                    "Attempted reuse of an already consumed QR",
-                    evidence
-            );
+            qrIncidentService.reportReplay(qr, consumedBy, consumedByRole, latitude, longitude,
+                    hashCode(rotatingCode));
 
             throw new BusinessException(
                     "QR_ALREADY_CONSUMED",
@@ -281,32 +296,7 @@ public class QrService {
 
         if (!isValidRotatingCode(qr, rotatingCode)) {
 
-            flagService.createFlag(
-                    "QR_INVALID_ROTATING_CODE",
-                    FlagSeverity.HIGH,
-                    "QR",
-                    qrId,
-                    consumedBy,
-                    "Invalid 30-second rotating QR credential",
-                    String.format(
-                            """
-                            {
-                              "qrId":"%s",
-                              "attemptedBy":"%s",
-                              "attemptedRole":"%s",
-                              "attemptedAt":"%s",
-                              "latitude":"%s",
-                              "longitude":"%s"
-                            }
-                            """,
-                            qrId,
-                            consumedBy,
-                            consumedByRole,
-                            Instant.now(),
-                            latitude,
-                            longitude
-                    )
-            );
+            qrIncidentService.reportInvalidCode(qr, consumedBy, consumedByRole, latitude, longitude);
 
             throw new BusinessException(
                     "QR_CODE_INVALID",

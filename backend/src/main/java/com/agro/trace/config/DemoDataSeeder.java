@@ -32,7 +32,7 @@ import com.agro.trace.products.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,8 +41,17 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Seeds demo accounts and a small, fully-wired traceability chain.
+ *
+ * <p>Opt-in only: enabled by {@code APP_DEMO_SEED=true} (see {@code .env}).
+ * Off by default so a production database can never be populated with demo
+ * users by accident. The two accounts that were previously missing (nodal
+ * centre and testing agent) are backfilled even when the rest of the demo
+ * data already exists.
+ */
 @Component
-@Profile("dev")
+@ConditionalOnProperty(name = "app.demo.seed", havingValue = "true")
 @RequiredArgsConstructor
 @Slf4j
 public class DemoDataSeeder implements CommandLineRunner {
@@ -64,19 +73,27 @@ public class DemoDataSeeder implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
+        // These two roles had no demo account, so the nodal and testing
+        // dashboards could never be opened in a demo. Backfill them even when
+        // the rest of the demo data already exists.
+        ensureDemoAccount("nodal@demo.agrisafe.in", "Neha Nodal",
+                UserType.NODAL_CENTER_AGENT, "ROLE_NODAL_CENTER_AGENT", "9988770088");
+        ensureDemoAccount("testing@demo.agrisafe.in", "Tara Tester",
+                UserType.TESTING_AGENT, "ROLE_TESTING_AGENT", "9988770099");
+
         if (userRepository.count() > 5) {
             log.info("Demo data already exists, skipping.");
             return;
         }
         log.info("======= SEEDING DEMO DATA =======");
 
-        String farmerUuid = createUser("AADHAR-DEMO-FARMER", "Ramesh Farmer", null, UserType.FARMER, "ROLE_FARMER", "9988770011");
-        String agentUuid = createUser("AADHAR-DEMO-AGENT", "Suresh Agent", "PF-COL-DEMO", UserType.COLLECTING_AGENT, "ROLE_COLLECTING_AGENT", "9988770022");
-        String supplierUuid = createUser("AADHAR-DEMO-SUP", "Amar Supplier", "PF-SUP-DEMO", UserType.SUPPLIER, "ROLE_SUPPLIER", "9988770033");
-        String mfgUuid = createUser("AADHAR-DEMO-MFG", "Rohit Mfg", "PF-MFG-DEMO", UserType.MANUFACTURER_EMPLOYEE, "ROLE_MANUFACTURER_EMPLOYEE", "9988770044");
-        String distUuid = createUser("AADHAR-DEMO-DIST", "Prakash Dist", "PF-DIST-DEMO", UserType.DISTRIBUTOR_EMPLOYEE, "ROLE_DISTRIBUTOR_EMPLOYEE", "9988770055");
-        String retUuid = createUser("AADHAR-DEMO-RET", "Amit Retail", null, UserType.RETAILER, "ROLE_RETAILER", "9988770066");
-        String govtUuid = createUser("AADHAR-DEMO-GOV", "Vikram Govt", "PF-AG-DEMO", UserType.GOVERNMENT_EMPLOYEE, "ROLE_GOVERNMENT_EMPLOYEE", "9988770077");
+        String farmerUuid = createUser("farmer@demo.agrisafe.in", "Ramesh Farmer", null, UserType.FARMER, "ROLE_FARMER", "9988770011");
+        String agentUuid = createUser("agent@demo.agrisafe.in", "Suresh Agent", null, UserType.COLLECTING_AGENT, "ROLE_COLLECTING_AGENT", "9988770022");
+        String supplierUuid = createUser("supplier@demo.agrisafe.in", "Amar Supplier", null, UserType.SUPPLIER, "ROLE_SUPPLIER", "9988770033");
+        String mfgUuid = createUser("manufacturer@demo.agrisafe.in", "Rohit Mfg", null, UserType.MANUFACTURER_EMPLOYEE, "ROLE_MANUFACTURER_EMPLOYEE", "9988770044");
+        String distUuid = createUser("distributor@demo.agrisafe.in", "Prakash Dist", null, UserType.DISTRIBUTOR_EMPLOYEE, "ROLE_DISTRIBUTOR_EMPLOYEE", "9988770055");
+        String retUuid = createUser("retailer@demo.agrisafe.in", "Amit Retail", null, UserType.RETAILER, "ROLE_RETAILER", "9988770066");
+        String govtUuid = createUser("government@demo.agrisafe.in", "Vikram Govt", null, UserType.GOVERNMENT_EMPLOYEE, "ROLE_GOVERNMENT_EMPLOYEE", "9988770077");
 
         // Lot 1: Milk - ACCEPTED -> PACKAGED -> TESTED
         String lot1Id = createLot(farmerUuid, "MILK-001", BigDecimal.valueOf(500), "Litre");
@@ -102,30 +119,56 @@ public class DemoDataSeeder implements CommandLineRunner {
 
         log.info("======= DEMO DATA READY =======");
         log.info("All demo users PIN: 123456");
-        log.info("Farmer: AADHAR-DEMO-FARMER");
-        log.info("Agent: PF-COL-DEMO");
-        log.info("Supplier: PF-SUP-DEMO");
-        log.info("Manufacturer: PF-MFG-DEMO");
-        log.info("Distributor: PF-DIST-DEMO");
-        log.info("Retailer: AADHAR-DEMO-RET");
-        log.info("Government: PF-AG-DEMO");
+        log.info("Farmer: farmer@demo.agrisafe.in");
+        log.info("Agent: agent@demo.agrisafe.in");
+        log.info("Supplier: supplier@demo.agrisafe.in");
+        log.info("Manufacturer: manufacturer@demo.agrisafe.in");
+        log.info("Distributor: distributor@demo.agrisafe.in");
+        log.info("Retailer: retailer@demo.agrisafe.in");
+        log.info("Government: government@demo.agrisafe.in");
+        log.info("Nodal centre: nodal@demo.agrisafe.in");
+        log.info("Testing agent: testing@demo.agrisafe.in");
         log.info("Lots: {} (Milk, processed), {} (Rice, manufactured), {} (Wheat, flagged)", lot1Id, lot2Id, lot3Id);
     }
 
-    private String createUser(String aadhaarRef, String name, String pfRef, UserType type, String roleName, String mobile) {
+    private void ensureDemoAccount(String email, String name, UserType type, String roleName, String mobile) {
+        if (userRepository.existsByEmail(email)) {
+            return;
+        }
+        Role role = roleRepository.findByName(roleName).orElse(null);
+        if (role == null) {
+            log.warn("Cannot backfill demo account {} — role {} is missing", email, roleName);
+            return;
+        }
+        User user = new User();
+        user.setEmail(email);
+        user.setName(name);
+        user.setMobileNumber(mobile);
+        user.setPinHash(passwordEncoder.encode("123456"));
+        user.setUserType(type);
+        user.setIdentityReference(email);
+        user.setRegistrationComplete(true);
+        user.setMobileVerified(true);
+        user.setEmailVerified(true);
+        user.getRoles().add(role);
+        userRepository.save(user);
+        log.info("[DEMO] Backfilled demo account {} ({})", email, roleName);
+    }
+
+    private String createUser(String email, String name, String pfRef, UserType type, String roleName, String mobile) {
         Role role = roleRepository.findByName(roleName).orElse(null);
         if (role == null) return UUID.randomUUID().toString();
 
         User user = new User();
-        user.setAadhaarReference(aadhaarRef);
+        user.setEmail(email);
         user.setName(name);
-        user.setPfReference(pfRef);
         user.setMobileNumber(mobile);
         user.setPinHash(passwordEncoder.encode("123456"));
         user.setUserType(type);
-        user.setIdentityReference(aadhaarRef);
+        user.setIdentityReference(email);
         user.setRegistrationComplete(true);
         user.setMobileVerified(true);
+        user.setEmailVerified(true);
         user.getRoles().add(role);
         user = userRepository.save(user);
         return user.getUuid();
@@ -219,6 +262,8 @@ public class DemoDataSeeder implements CommandLineRunner {
         r.setObjectType(objType);
         r.setObjectId(objId);
         r.setTesterUuid(testerUuid);
+        // Demo records are not tied to a real test profile; the column is NOT NULL.
+        r.setTestProfileId(1L);
         r.setMeasurementSource("SIMULATED");
         r.setMeasuredValue(value);
         r.setUnit("%");

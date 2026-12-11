@@ -1,17 +1,21 @@
 package com.agro.trace.lots.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.common.domain.ActionType;
 import com.agro.trace.common.domain.LotStatus;
 import com.agro.trace.common.dto.PagedResponse;
 import com.agro.trace.common.exception.BusinessException;
 import com.agro.trace.common.exception.EntityNotFoundException;
 import com.agro.trace.common.exception.InvalidStateTransitionException;
+import com.agro.trace.common.validation.LocationRequirement;
 import com.agro.trace.lots.domain.Lot;
 import com.agro.trace.lots.dto.LotCreateRequest;
 import com.agro.trace.lots.dto.LotResponse;
 import com.agro.trace.lots.repository.LotRepository;
 import com.agro.trace.products.domain.Product;
+import com.agro.trace.products.domain.ProductVariety;
 import com.agro.trace.products.repository.ProductRepository;
+import com.agro.trace.products.repository.ProductVarietyRepository;
 import com.agro.trace.qr.service.QrService;
 import com.agro.trace.traceability.service.TraceEventService;
 import com.agro.trace.users.domain.User;
@@ -25,7 +29,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -36,11 +42,13 @@ public class LotService {
 
     private final LotRepository lotRepository;
     private final ProductRepository productRepository;
+    private final ProductVarietyRepository productVarietyRepository;
     private final UserRepository userRepository;
     private final QrService qrService;
     private final TraceEventService traceEventService;
     private final com.agro.trace.routing.service.NearestAgentService nearestAgentService;
     private final com.agro.trace.routing.service.MockRoutingService routingService;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     private static final Set<LotStatus> DELETABLE_STATUSES = Set.of(LotStatus.CREATED);
     private static final Set<LotStatus> ACCEPTABLE_STATUSES = Set.of(LotStatus.CREATED);
@@ -52,6 +60,19 @@ public class LotService {
 
         Product product = productRepository.findById(request.productId())
                 .orElseThrow(() -> new EntityNotFoundException("Product", String.valueOf(request.productId())));
+
+        // A lot is a physical quantity; it cannot be registered without knowing where it is.
+        LocationRequirement.require(request.latitude(), request.longitude(), "register a lot");
+
+        // The variety must be an active variety of the selected crop.
+        if (request.varietyId() != null) {
+            ProductVariety variety = productVarietyRepository.findById(request.varietyId())
+                    .orElseThrow(() -> new EntityNotFoundException("Variety", String.valueOf(request.varietyId())));
+            if (!variety.isActive() || !product.getId().equals(variety.getProduct().getId())) {
+                throw new BusinessException("VARIETY_MISMATCH",
+                        "The selected variety does not belong to this crop.", 400);
+            }
+        }
 
         // Generate lot ID
         String lotId = "LOT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
@@ -99,12 +120,32 @@ public class LotService {
                 qrId, null
         );
 
+        // Anchor the lot on-chain (Polygon Amoy). A chain problem never breaks
+        // the farmer's flow — the event is queued for a later retry instead.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("lotId", lotId);
+        anchorPayload.put("farmerUuid", farmerUuid);
+        anchorPayload.put("productId", lot.getProductId());
+        anchorPayload.put("quantity", lot.getQuantity());
+        anchorPayload.put("unit", lot.getUnit());
+        anchorPayload.put("qrId", qrId);
+        anchorPayload.put("originAddress", lot.getOriginAddress());
+
+        var anchorRef = blockchainAnchorService.anchorLotCreated(lotId, farmerUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            lot.setBlockchainRef(chainRef);
+            lot = lotRepository.save(lot);
+        }
+
         log.info("Lot created: {} by farmer {}", lotId, farmerUuid);
         return toResponse(lot);
     }
 
     @Transactional
-    public LotResponse acceptLot(String lotId, String agentUuid, BigDecimal latitude, BigDecimal longitude, String qrId) {
+    public LotResponse acceptLot(String lotId, String agentUuid, BigDecimal latitude, BigDecimal longitude,
+                                 String qrId, String rotatingCode) {
+        LocationRequirement.require(latitude, longitude, "accept a lot");
         Lot lot = lotRepository.findByLotId(lotId)
                 .orElseThrow(() -> new EntityNotFoundException("Lot", lotId));
 
@@ -112,8 +153,9 @@ public class LotService {
             throw new InvalidStateTransitionException("Lot cannot be accepted in current state: " + lot.getStatus());
         }
 
-        // Validate QR
-        qrService.consumeQr(qrId != null ? qrId : lot.getQrId(), agentUuid, latitude, longitude);
+        // Validate QR (and the rotating code when the agent scanned it)
+        qrService.consumeQr(qrId != null ? qrId : lot.getQrId(), agentUuid, latitude, longitude,
+                rotatingCode, "COLLECTING_AGENT");
 
         lot.setStatus(LotStatus.ACCEPTED);
         lot.setAcceptedAt(Instant.now());
@@ -135,6 +177,23 @@ public class LotService {
                 latitude, longitude,
                 newQrId, null
         );
+
+        // Anchor the custody handover on-chain.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("lotId", lotId);
+        anchorPayload.put("fromCustodian", lot.getFarmerUuid());
+        anchorPayload.put("toCustodian", agentUuid);
+        anchorPayload.put("quantity", lot.getQuantity());
+        anchorPayload.put("unit", lot.getUnit());
+        anchorPayload.put("qrId", newQrId);
+
+        var anchorRef = blockchainAnchorService.anchorCustodyTransfer(
+                "LOT", lotId, agentUuid, lot.getFarmerUuid(), agentUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            lot.setBlockchainRef(chainRef);
+            lot = lotRepository.save(lot);
+        }
 
         log.info("Lot accepted: {} by agent {}", lotId, agentUuid);
         return toResponse(lot);
@@ -179,6 +238,15 @@ public class LotService {
 
     public PagedResponse<LotResponse> getAgentLots(String agentUuid, Pageable pageable) {
         Page<Lot> lots = lotRepository.findByCurrentCustodianUuidOrderByCreatedAtDesc(agentUuid, pageable);
+        return PagedResponse.from(lots.map(this::toResponse));
+    }
+
+    /**
+     * Lots visible on a collecting agent's desk: open lots awaiting pickup
+     * plus the lots that agent already holds.
+     */
+    public PagedResponse<LotResponse> getCollectionDesk(String agentUuid, Pageable pageable) {
+        Page<Lot> lots = lotRepository.findCollectionDeskLots(agentUuid, LotStatus.CREATED, pageable);
         return PagedResponse.from(lots.map(this::toResponse));
     }
 

@@ -1,5 +1,6 @@
 package com.agro.trace.testing.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.common.domain.ActionType;
 import com.agro.trace.common.domain.FlagSeverity;
 import com.agro.trace.common.domain.TestResult;
@@ -35,6 +36,7 @@ public class TestingService {
     private final com.agro.trace.qr.service.QrService qrService;
     private final com.agro.trace.fraud.service.FlagService flagService;
     private final com.agro.trace.fraud.service.TestDataAnomalyDetector anomalyDetector;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     @Transactional
     public TestResultResponse submitTest(TestSubmitRequest request, String testerUuid) {
@@ -99,8 +101,12 @@ public class TestingService {
             log.warn("Test FAILED flag created for package {}, test record {}", request.packageId(), testRecordId);
         }
 
-        // Run anomaly detection on the submitted test
+        // Run anomaly detection on the submitted test. The detector may mark
+        // the record as fabricated, so persist that flag.
         anomalyDetector.analyze(record);
+        if (record.isAnomalyFlag()) {
+            record = testRecordRepository.save(record);
+        }
 
         // Record trace event
         traceEventService.recordEvent(
@@ -111,6 +117,23 @@ public class TestingService {
                 null, null,
                 request.qrId(), null
         );
+
+        // Anchor the test result on-chain so the outcome is tamper-evident.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("testRecordId", testRecordId);
+        anchorPayload.put("packageId", request.packageId());
+        anchorPayload.put("result", result.name());
+        anchorPayload.put("measuredValue", request.measuredValue());
+        anchorPayload.put("unit", request.unit());
+        anchorPayload.put("testProfileId", request.testProfileId());
+
+        var anchorRef = blockchainAnchorService.anchorTestResult(
+                testRecordId, request.packageId(), testerUuid, result.name(), anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            record.setBlockchainRef(chainRef);
+            record = testRecordRepository.save(record);
+        }
 
         log.info("Test submitted: {} for package {} result={}", testRecordId, request.packageId(), result);
         return toResponse(record);

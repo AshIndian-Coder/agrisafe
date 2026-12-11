@@ -21,7 +21,7 @@ public class DistributorController {
 
     @GetMapping("/bundles/available")
     public ResponseEntity<ApiResponse<List<BundleResponse>>> getAvailableBundles(Authentication auth) {
-        var response = bundleService.getAvailableBundles(auth.getName());
+        var response = bundleService.getDistributorDesk(auth.getName());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -31,11 +31,12 @@ public class DistributorController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String rotatingCode,
             Authentication authentication) {
         var response = bundleService.receiveBundle(bundleId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId);
+                qrId, rotatingCode);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

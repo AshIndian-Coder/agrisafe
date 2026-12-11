@@ -1,12 +1,12 @@
 package com.agro.trace.auth;
 
-import com.agro.trace.auth.dto.FarmerRegistrationRequest;
+import com.agro.trace.auth.domain.EmailOtp;
 import com.agro.trace.auth.dto.LoginRequest;
+import com.agro.trace.auth.dto.SignupRequest;
+import com.agro.trace.auth.repository.EmailOtpRepository;
 import com.agro.trace.auth.service.AuthService;
 import com.agro.trace.common.exception.BusinessException;
 import com.agro.trace.common.exception.DuplicateResourceException;
-import com.agro.trace.mockgovernment.domain.MockAadhaarRegistry;
-import com.agro.trace.mockgovernment.service.GovernmentIdentityProvider;
 import com.agro.trace.users.domain.Role;
 import com.agro.trace.users.repository.RoleRepository;
 import jakarta.transaction.Transactional;
@@ -14,19 +14,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.test.context.ActiveProfiles;
 
-import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 
-@SpringBootTest
+/**
+ * Covers the current email + PIN authentication flow:
+ *   signup  -> POST /auth/signup   { email, name, userType, pin }
+ *   login   -> POST /auth/login    { email, pin }
+ *
+ * The old aadhaar-reference based {@code registerFarmer} flow was replaced by
+ * the email OTP + PIN flow; these tests track the live service contract.
+ */
+@SpringBootTest(properties = "app.demo.seed=false")
 @ActiveProfiles("test")
 @Transactional
 class AuthServiceTest {
+
+    private static final String EMAIL = "farmer.test@agrisafe.local";
+    private static final String PIN = "123456";
 
     @Autowired
     private AuthService authService;
@@ -34,115 +40,93 @@ class AuthServiceTest {
     @Autowired
     private RoleRepository roleRepository;
 
-    @MockBean
-    private GovernmentIdentityProvider mockGovProvider;
-
-    private MockAadhaarRegistry mockIdentity;
+    @Autowired
+    private EmailOtpRepository emailOtpRepository;
 
     @BeforeEach
     void setUp() {
-        // Ensure farmer role exists
+        // The test profile uses create-drop + no Flyway, so seed the role the
+        // signup flow expects to find.
         if (!roleRepository.existsByName("ROLE_FARMER")) {
             roleRepository.save(new Role("ROLE_FARMER", "Farmer"));
         }
+        // Signup now requires a verified, unexpired SIGNUP OTP for the email
+        // (enforced server-side). Seed one per test; @Transactional rolls it
+        // back after each signup consumes it.
+        emailOtpRepository.save(EmailOtp.builder()
+                .email(EMAIL)
+                .otpCode("123456")
+                .createdAt(java.time.Instant.now())
+                .expiresAt(java.time.Instant.now().plus(5, java.time.temporal.ChronoUnit.MINUTES))
+                .verified(true)
+                .attemptCount(0)
+                .purpose("SIGNUP")
+                .build());
+    }
 
-        // Setup mock government identity
-        mockIdentity = new MockAadhaarRegistry();
-        mockIdentity.setAadhaarReference("AADHAR-REF-TEST-001");
-        mockIdentity.setMaskedAadhaar("XXXX-XXXX-0001");
-        mockIdentity.setRegisteredMobile("9876543210");
-        mockIdentity.setPersonName("Test Farmer");
-        mockIdentity.setStatus("ACTIVE");
-        mockIdentity.setVerificationStatus("VERIFIED");
-
-        when(mockGovProvider.verifyIdentity(anyString()))
-                .thenReturn(Optional.of(mockIdentity));
+    private SignupRequest signupRequest(String userType) {
+        return new SignupRequest(EMAIL, "Test Farmer", userType, PIN);
     }
 
     @Test
     void testFarmerRegistration() {
-        var request = new FarmerRegistrationRequest(
-                "AADHAR-REF-TEST-001",
-                "123456",
-                "123456"
-        );
+        var response = assertDoesNotThrow(() -> authService.signup(signupRequest("FARMER")));
 
-        var response = assertDoesNotThrow(() -> authService.registerFarmer(request));
         assertNotNull(response);
         assertNotNull(response.accessToken());
         assertNotNull(response.refreshToken());
         assertNotNull(response.userUuid());
+        assertEquals("FARMER", response.userType());
         assertEquals("ROLE_FARMER", response.role());
+        assertEquals("Test Farmer", response.userName());
     }
 
     @Test
     void testDuplicateRegistration() {
-        var request = new FarmerRegistrationRequest(
-                "AADHAR-REF-TEST-001",
-                "123456",
-                "123456"
-        );
+        authService.signup(signupRequest("FARMER"));
 
-        authService.registerFarmer(request);
-
-        assertThrows(DuplicateResourceException.class, () -> {
-            authService.registerFarmer(request);
-        });
+        assertThrows(DuplicateResourceException.class, () -> authService.signup(signupRequest("FARMER")));
     }
 
     @Test
     void testLoginSuccess() {
-        var regRequest = new FarmerRegistrationRequest(
-                "AADHAR-REF-TEST-001",
-                "123456",
-                "654321"
-        );
-        authService.registerFarmer(regRequest);
+        authService.signup(signupRequest("FARMER"));
 
-        var loginRequest = new LoginRequest(
-                "AADHAR-REF-TEST-001",
-                "654321"
-        );
+        var response = assertDoesNotThrow(() -> authService.login(new LoginRequest(EMAIL, PIN)));
 
-        var response = assertDoesNotThrow(() -> authService.login(loginRequest));
         assertNotNull(response);
         assertNotNull(response.accessToken());
+        assertNotNull(response.refreshToken());
+        assertEquals("FARMER", response.userType());
         assertEquals("ROLE_FARMER", response.role());
     }
 
     @Test
     void testLoginWithWrongPin() {
-        var regRequest = new FarmerRegistrationRequest(
-                "AADHAR-REF-TEST-001",
-                "123456",
-                "654321"
-        );
-        authService.registerFarmer(regRequest);
+        authService.signup(signupRequest("FARMER"));
 
-        var loginRequest = new LoginRequest(
-                "AADHAR-REF-TEST-001",
-                "000000" // Wrong PIN
-        );
-
-        assertThrows(BusinessException.class, () -> {
-            authService.login(loginRequest);
-        });
+        assertThrows(BusinessException.class, () -> authService.login(new LoginRequest(EMAIL, "000000")));
     }
 
     @Test
-    void testInvalidAadhaarRegistration() {
-        // Make the government provider return empty for this test
-        when(mockGovProvider.verifyIdentity("INVALID-AADHAAR"))
-                .thenReturn(Optional.empty());
-
-        var request = new FarmerRegistrationRequest(
-                "INVALID-AADHAAR",
-                "123456",
-                "123456"
+    void testLoginForUnknownEmail() {
+        assertThrows(
+                com.agro.trace.common.exception.UnauthorizedException.class,
+                () -> authService.login(new LoginRequest("nobody@agrisafe.local", PIN))
         );
+    }
 
-        assertThrows(BusinessException.class, () -> {
-            authService.registerFarmer(request);
-        });
+    @Test
+    void testSignupRejectsUnsupportedUserType() {
+        // The backend signup service only accepts the roles it can map to a
+        // persisted role row — NODAL_CENTER_AGENT is deliberately unsupported.
+        assertThrows(BusinessException.class, () -> authService.signup(signupRequest("NODAL_CENTER_AGENT")));
+    }
+
+    @Test
+    void testEmailExists() {
+        assertFalse(authService.emailExists(EMAIL));
+        authService.signup(signupRequest("FARMER"));
+        assertTrue(authService.emailExists(EMAIL));
     }
 }

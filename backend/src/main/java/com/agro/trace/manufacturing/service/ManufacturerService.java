@@ -1,11 +1,13 @@
 package com.agro.trace.manufacturing.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.bundles.domain.Bundle;
 import com.agro.trace.bundles.repository.BundleRepository;
 import com.agro.trace.common.domain.ActionType;
 import com.agro.trace.common.domain.LotStatus;
 import com.agro.trace.common.exception.EntityNotFoundException;
 import com.agro.trace.common.exception.InvalidStateTransitionException;
+import com.agro.trace.common.validation.LocationRequirement;
 import com.agro.trace.lots.domain.Lot;
 import com.agro.trace.lots.repository.LotRepository;
 import com.agro.trace.manufacturing.domain.ManufacturerLot;
@@ -24,7 +26,9 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -36,19 +40,37 @@ public class ManufacturerService {
     private final ManufacturerLotRepository manufacturerLotRepository;
     private final ManufacturerLotInputRepository manufacturerLotInputRepository;
     private final LotRepository lotRepository;
+    private final com.agro.trace.packages.repository.PackageRepository packageRepository;
     private final BundleRepository bundleRepository;
     private final QrService qrService;
     private final TraceEventService traceEventService;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     @Transactional
-    public ManufacturerLotResponse createManufacturerLot(ManufacturerLotCreateRequest request, String employeeUuid) {
-        // Verify all input lots exist and are in valid state
-        for (String inputLotId : request.inputLotIds()) {
-            Lot lot = lotRepository.findByLotId(inputLotId)
-                    .orElseThrow(() -> new EntityNotFoundException("Input Lot", inputLotId));
-            if (lot.getStatus() != LotStatus.AT_MANUFACTURER && lot.getStatus() != LotStatus.PACKAGED) {
-                throw new InvalidStateTransitionException(
-                        "Input lot " + inputLotId + " is not in MANUFACTURER state");
+    public ManufacturerLotResponse createManufacturerLot(ManufacturerLotCreateRequest request, String employeeUuid,
+                                                         BigDecimal latitude, BigDecimal longitude) {
+        LocationRequirement.require(latitude, longitude, "create a production lot");
+
+        // Verify every input exists and is in a state the plant can consume.
+        for (String inputId : request.inputLotIds()) {
+            if (inputId.startsWith("PKG-")) {
+                com.agro.trace.packages.domain.Package pkg = packageRepository.findByPackageId(inputId)
+                        .orElseThrow(() -> new EntityNotFoundException("Input Package", inputId));
+                if (pkg.isQuarantined() || pkg.isRecalled()) {
+                    throw new InvalidStateTransitionException(
+                            "Input package " + inputId + " is quarantined or recalled");
+                }
+                if (pkg.getStatus() != LotStatus.AT_SUPPLIER) {
+                    throw new InvalidStateTransitionException(
+                            "Input package " + inputId + " is not with the supplier (current: " + pkg.getStatus() + ")");
+                }
+            } else {
+                Lot lot = lotRepository.findByLotId(inputId)
+                        .orElseThrow(() -> new EntityNotFoundException("Input Lot", inputId));
+                if (lot.getStatus() != LotStatus.AT_MANUFACTURER && lot.getStatus() != LotStatus.PACKAGED) {
+                    throw new InvalidStateTransitionException(
+                            "Input lot " + inputId + " is not in MANUFACTURER state");
+                }
             }
         }
 
@@ -67,29 +89,35 @@ public class ManufacturerService {
 
         mfgLot = manufacturerLotRepository.save(mfgLot);
 
-        // Record inputs and consume their QRs
-        for (String inputLotId : request.inputLotIds()) {
-            // Consume the QR of each input lot/package
-            Lot inputLot = lotRepository.findByLotId(inputLotId).orElse(null);
-            if (inputLot != null && inputLot.getQrId() != null) {
-                try {
-                    qrService.consumeQr(inputLot.getQrId(), employeeUuid, null, null);
-                } catch (Exception e) {
-                    log.warn("QR consumption failed for input lot {}: {}", inputLotId, e.getMessage());
+        // Record inputs and consume their QRs. A consumed or foreign QR must
+        // fail the merge instead of being silently skipped.
+        for (String inputId : request.inputLotIds()) {
+            String inputType;
+            if (inputId.startsWith("PKG-")) {
+                com.agro.trace.packages.domain.Package pkg = packageRepository.findByPackageId(inputId)
+                        .orElseThrow(() -> new EntityNotFoundException("Input Package", inputId));
+                qrService.consumeQr(pkg.getQrId(), employeeUuid, latitude, longitude);
+                pkg.setStatus(LotStatus.PROCESSED);
+                pkg.setCurrentCustodianUuid(employeeUuid);
+                pkg.setCurrentCustodianRole("MANUFACTURER_EMPLOYEE");
+                packageRepository.save(pkg);
+                inputType = "PACKAGE";
+            } else {
+                Lot inputLot = lotRepository.findByLotId(inputId)
+                        .orElseThrow(() -> new EntityNotFoundException("Input Lot", inputId));
+                if (inputLot.getQrId() != null) {
+                    qrService.consumeQr(inputLot.getQrId(), employeeUuid, latitude, longitude);
                 }
+                inputLot.setStatus(LotStatus.PROCESSED);
+                lotRepository.save(inputLot);
+                inputType = "LOT";
             }
 
             ManufacturerLotInput input = new ManufacturerLotInput();
             input.setManufacturerLotId(mfgLotId);
-            input.setInputLotId(inputLotId);
-            input.setInputType("LOT");
+            input.setInputLotId(inputId);
+            input.setInputType(inputType);
             manufacturerLotInputRepository.save(input);
-
-            // Update input lot status
-            lotRepository.findByLotId(inputLotId).ifPresent(lot -> {
-                lot.setStatus(LotStatus.PROCESSED);
-                lotRepository.save(lot);
-            });
         }
 
         // Generate QR
@@ -102,8 +130,26 @@ public class ManufacturerService {
                 ActionType.MANUFACTURER_LOT_CREATED, "MANUFACTURER_LOT", mfgLotId,
                 employeeUuid, "MANUFACTURER_EMPLOYEE",
                 null, LotStatus.PROCESSED.name(),
-                null, null, qrId, null
+                latitude, longitude, qrId, null
         );
+
+        // Anchor the merge of the input lots on-chain.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("manufacturerLotId", mfgLotId);
+        anchorPayload.put("inputLotIds", String.join(",", request.inputLotIds()));
+        anchorPayload.put("productId", mfgLot.getProductId());
+        anchorPayload.put("productionQuantity", mfgLot.getProductionQuantity());
+        anchorPayload.put("unit", mfgLot.getUnit());
+        anchorPayload.put("facilityName", mfgLot.getFacilityName());
+        anchorPayload.put("qrId", qrId);
+
+        var anchorRef = blockchainAnchorService.anchorLotMerged(
+                mfgLotId, employeeUuid, request.inputLotIds().toArray(new String[0]), anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            mfgLot.setBlockchainRef(chainRef);
+            mfgLot = manufacturerLotRepository.save(mfgLot);
+        }
 
         log.info("Manufacturer lot created: {} from {} inputs", mfgLotId, request.inputLotIds().size());
         return toResponse(mfgLot);
@@ -150,6 +196,22 @@ public class ManufacturerService {
                     null, LotStatus.BUNDLED.name(),
                     null, null, qrId, null
             );
+
+            // Anchor the bundle on-chain.
+            Map<String, Object> anchorPayload = new LinkedHashMap<>();
+            anchorPayload.put("bundleId", bundleId);
+            anchorPayload.put("manufacturerLotId", manufacturerLotId);
+            anchorPayload.put("bundleType", bundle.getBundleType());
+            anchorPayload.put("quantity", bundle.getQuantity());
+            anchorPayload.put("qrId", qrId);
+
+            var anchorRef = blockchainAnchorService.anchorBundleCreated(
+                    bundleId, manufacturerLotId, employeeUuid, anchorPayload);
+            String chainRef = blockchainAnchorService.chainRef(anchorRef);
+            if (chainRef != null) {
+                bundle.setBlockchainRef(chainRef);
+                bundle = bundleRepository.save(bundle);
+            }
         }
 
         mfgLot.setStatus(LotStatus.BUNDLED);

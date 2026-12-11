@@ -35,25 +35,25 @@ public class GovernmentController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
-    @GetMapping("/flags/{id}")
-    public ResponseEntity<ApiResponse<Flag>> getFlag(@PathVariable Long id) {
-        var response = flagService.getFlag(id);
+    @GetMapping("/flags/{flagId}")
+    public ResponseEntity<ApiResponse<Flag>> getFlag(@PathVariable String flagId) {
+        var response = flagService.getFlag(flagId);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
-    @PostMapping("/flags/{id}/assign")
+    @PostMapping("/flags/{flagId}/assign")
     public ResponseEntity<ApiResponse<Flag>> assignInvestigator(
-            @PathVariable Long id,
+            @PathVariable String flagId,
             @RequestParam String investigatorUuid) {
-        var response = flagService.assignInvestigator(id, investigatorUuid);
+        var response = flagService.assignInvestigator(flagId, investigatorUuid);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
-    @PostMapping("/flags/{id}/resolve")
+    @PostMapping("/flags/{flagId}/resolve")
     public ResponseEntity<ApiResponse<Flag>> resolveFlag(
-            @PathVariable Long id,
+            @PathVariable String flagId,
             @RequestParam String resolution) {
-        var response = flagService.resolveFlag(id, resolution);
+        var response = flagService.resolveFlag(flagId, resolution);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

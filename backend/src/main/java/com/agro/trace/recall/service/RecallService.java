@@ -1,5 +1,6 @@
 package com.agro.trace.recall.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.bundles.repository.BundleRepository;
 import com.agro.trace.common.domain.ActionType;
 import com.agro.trace.common.domain.FlagSeverity;
@@ -15,6 +16,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +28,7 @@ public class RecallService {
     private final BundleRepository bundleRepository;
     private final FlagService flagService;
     private final TraceEventService traceEventService;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     @Transactional
     public void recallLot(String lotId, String reason, String governmentUuid) {
@@ -54,6 +58,20 @@ public class RecallService {
                 lot.getStatus().name(), LotStatus.RECALLED.name(),
                 null, null, null, null
         );
+
+        // Anchor the recall on-chain.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("lotId", lotId);
+        anchorPayload.put("reason", reason);
+        anchorPayload.put("governmentUuid", governmentUuid);
+        anchorPayload.put("recalledAt", lot.getRecalledAt() != null ? lot.getRecalledAt().toString() : null);
+
+        var anchorRef = blockchainAnchorService.anchorQuarantine(lotId, reason, governmentUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            lot.setBlockchainRef(chainRef);
+            lotRepository.save(lot);
+        }
 
         log.warn("LOT RECALLED: {} by {} - Reason: {}", lotId, governmentUuid, reason);
     }

@@ -43,3 +43,4 @@ docker/mysql/init/*.sql
 **/secrets/
 
 .env.example
+.env

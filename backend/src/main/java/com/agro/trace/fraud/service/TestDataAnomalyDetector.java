@@ -25,6 +25,7 @@ public class TestDataAnomalyDetector {
 
     private final TestRecordRepository testRecordRepository;
     private final FlagService flagService;
+    private final ChainContainmentService chainContainmentService;
 
     private static final int MIN_ANOMALY_MATCHES = 3;
 
@@ -62,14 +63,19 @@ public class TestDataAnomalyDetector {
             // Create a flag
             flagService.createFlag(
                     "TEST_DATA_ANOMALY",
-                    FlagSeverity.MEDIUM,
+                    FlagSeverity.HIGH,
                     "TEST_RECORD",
                     newRecord.getTestRecordId(),
                     newRecord.getTesterUuid(),
-                    String.format("Tester entered identical value '%s' for %d different samples",
+                    String.format("Tester entered identical value '%s' for %d different samples. Chain branch quarantined.",
                             newRecord.getMeasuredValue(), matchCount + 1),
-                    null
+                    "{\"packageId\":\"" + newRecord.getObjectId() + "\",\"testRecordId\":\""
+                            + newRecord.getTestRecordId() + "\",\"testerUuid\":\""
+                            + newRecord.getTesterUuid() + "\"}"
             );
+
+            chainContainmentService.quarantine("PACKAGE", newRecord.getObjectId(),
+                    newRecord.getTesterUuid(), "Fabricated test data: repeated identical values");
         }
     }
 
@@ -105,9 +111,14 @@ public class TestDataAnomalyDetector {
                         "TEST_RECORD",
                         newRecord.getTestRecordId(),
                         newRecord.getTesterUuid(),
-                        reason,
-                        null
+                        reason + ". Chain branch quarantined.",
+                        "{\"packageId\":\"" + newRecord.getObjectId() + "\",\"testRecordId\":\""
+                                + newRecord.getTestRecordId() + "\",\"testerUuid\":\""
+                                + newRecord.getTesterUuid() + "\"}"
                 );
+
+                chainContainmentService.quarantine("PACKAGE", newRecord.getObjectId(),
+                        newRecord.getTesterUuid(), "Fabricated test data: " + reason);
             }
         } catch (NumberFormatException e) {
             // Non-numeric values are fine (e.g. "PASS", "GOOD")

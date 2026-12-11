@@ -5,6 +5,8 @@ import com.agro.trace.lots.domain.Lot;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -19,4 +21,34 @@ public interface LotRepository extends JpaRepository<Lot, Long> {
     List<Lot> findByStatus(LotStatus status);
     List<Lot> findByFarmerUuid(String farmerUuid);
     boolean existsByLotId(String lotId);
+
+    /**
+     * The collection desk for a collecting agent.
+     *
+     * Two kinds of lots belong here:
+     * <ul>
+     *   <li>open lots in {@link LotStatus#CREATED} — a farmer has published them
+     *       and any collecting agent can pick them up;</li>
+     *   <li>lots the agent already holds (current custodian) — collected or
+     *       further down the pipeline.</li>
+     * </ul>
+     *
+     * Querying only by {@code currentCustodianUuid} would hide freshly created
+     * lots forever, because a new lot's custodian is the farmer until somebody
+     * accepts it.
+     */
+    @Query(value = """
+            SELECT l FROM Lot l
+            WHERE l.active = true
+              AND (l.status = :openStatus OR l.currentCustodianUuid = :agentUuid)
+            ORDER BY l.createdAt DESC
+            """,
+            countQuery = """
+            SELECT COUNT(l) FROM Lot l
+            WHERE l.active = true
+              AND (l.status = :openStatus OR l.currentCustodianUuid = :agentUuid)
+            """)
+    Page<Lot> findCollectionDeskLots(@Param("agentUuid") String agentUuid,
+                                     @Param("openStatus") LotStatus openStatus,
+                                     Pageable pageable);
 }

@@ -31,11 +31,12 @@ public class LotController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String rotatingCode,
             Authentication authentication) {
         var response = lotService.acceptLot(lotId, authentication.getName(),
                 latitude != null ? BigDecimal.valueOf(latitude) : null,
                 longitude != null ? BigDecimal.valueOf(longitude) : null,
-                qrId);
+                qrId, rotatingCode);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

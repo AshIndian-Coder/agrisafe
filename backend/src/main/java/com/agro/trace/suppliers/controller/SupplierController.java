@@ -1,6 +1,7 @@
 package com.agro.trace.suppliers.controller;
 
 import com.agro.trace.common.dto.ApiResponse;
+import com.agro.trace.common.dto.PagedResponse;
 import com.agro.trace.lots.dto.LotResponse;
 import com.agro.trace.lots.service.LotService;
 import com.agro.trace.packages.dto.PackageResponse;
@@ -25,9 +26,18 @@ public class SupplierController {
     private final com.agro.trace.routing.service.MockRoutingService routingService;
 
     @GetMapping("/assignments")
-    public ResponseEntity<ApiResponse<?>> getAssignments(Authentication auth, Pageable pageable) {
-        var lots = lotService.getAgentLots(auth.getName(), pageable);
-        return ResponseEntity.ok(ApiResponse.success(lots));
+    public ResponseEntity<ApiResponse<PagedResponse<PackageResponse>>> getAssignments(
+            Authentication auth, Pageable pageable) {
+        // The supplier desk shows the packages currently in the supplier's custody.
+        var packages = packageService.getCustodianPackages(auth.getName(), pageable);
+        return ResponseEntity.ok(ApiResponse.success(packages));
+    }
+
+    @GetMapping("/packages/available")
+    public ResponseEntity<ApiResponse<PagedResponse<PackageResponse>>> getAvailablePackages(Pageable pageable) {
+        // Packages sitting at a nodal centre that this supplier can collect.
+        var packages = packageService.getAvailableAtNodalCenter(pageable);
+        return ResponseEntity.ok(ApiResponse.success(packages));
     }
 
     @GetMapping("/packages/{packageId}")
@@ -48,11 +58,12 @@ public class SupplierController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String rotatingCode,
             Authentication authentication) {
         var response = packageService.verifyPackage(packageId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId);
+                qrId, rotatingCode);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

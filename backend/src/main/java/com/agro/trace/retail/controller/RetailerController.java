@@ -26,7 +26,7 @@ public class RetailerController {
 
     @GetMapping("/bundles")
     public ResponseEntity<ApiResponse<List<BundleResponse>>> getBundles(Authentication auth) {
-        var response = bundleService.getAvailableBundles(auth.getName());
+        var response = bundleService.getRetailerDesk(auth.getName());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -36,11 +36,12 @@ public class RetailerController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String rotatingCode,
             Authentication authentication) {
         var response = bundleService.retailerReceive(bundleId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId);
+                qrId, rotatingCode);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

@@ -1,5 +1,6 @@
 package com.agro.trace.bundles.service;
 
+import com.agro.trace.blockchain.BlockchainAnchorService;
 import com.agro.trace.bundles.domain.Bundle;
 import com.agro.trace.bundles.dto.BundleResponse;
 import com.agro.trace.bundles.repository.BundleRepository;
@@ -8,6 +9,7 @@ import com.agro.trace.common.domain.LotStatus;
 import com.agro.trace.common.exception.BusinessException;
 import com.agro.trace.common.exception.EntityNotFoundException;
 import com.agro.trace.common.exception.InvalidStateTransitionException;
+import com.agro.trace.common.validation.LocationRequirement;
 import com.agro.trace.qr.service.QrService;
 import com.agro.trace.traceability.service.TraceEventService;
 import jakarta.transaction.Transactional;
@@ -17,7 +19,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -27,16 +31,21 @@ public class BundleService {
     private final BundleRepository bundleRepository;
     private final QrService qrService;
     private final TraceEventService traceEventService;
+    private final BlockchainAnchorService blockchainAnchorService;
 
     @Transactional
-    public BundleResponse receiveBundle(String bundleId, String distributorUuid, BigDecimal latitude, BigDecimal longitude, String qrId) {
+    public BundleResponse receiveBundle(String bundleId, String distributorUuid, BigDecimal latitude, BigDecimal longitude,
+                                        String qrId, String rotatingCode) {
+        LocationRequirement.require(latitude, longitude, "receive a bundle");
+
         Bundle bundle = getBundleEntity(bundleId);
 
         if (bundle.getStatus() != LotStatus.BUNDLED) {
             throw new InvalidStateTransitionException("Bundle must be in BUNDLED state to receive");
         }
 
-        qrService.consumeQr(qrId != null ? qrId : bundle.getQrId(), distributorUuid, latitude, longitude);
+        qrService.consumeQr(qrId != null ? qrId : bundle.getQrId(), distributorUuid, latitude, longitude,
+                rotatingCode, "DISTRIBUTOR_EMPLOYEE");
 
         bundle.setStatus(LotStatus.AT_DISTRIBUTOR);
         bundle.setCurrentCustodianUuid(distributorUuid);
@@ -52,6 +61,24 @@ public class BundleService {
                 LotStatus.BUNDLED.name(), LotStatus.AT_DISTRIBUTOR.name(),
                 latitude, longitude, newQrId, null
         );
+
+        // Anchor the handover to the distributor on-chain.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("bundleId", bundleId);
+        anchorPayload.put("manufacturerLotId", bundle.getManufacturerLotId());
+        anchorPayload.put("fromCustodian", bundle.getCurrentCustodianUuid());
+        anchorPayload.put("toCustodian", distributorUuid);
+        anchorPayload.put("quantity", bundle.getQuantity());
+        anchorPayload.put("qrId", newQrId);
+
+        var anchorRef = blockchainAnchorService.anchorCustodyTransfer(
+                "BUNDLE", bundleId, distributorUuid,
+                bundle.getCurrentCustodianUuid(), distributorUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            bundle.setBlockchainRef(chainRef);
+            bundle = bundleRepository.save(bundle);
+        }
 
         return toResponse(bundle);
     }
@@ -100,7 +127,10 @@ public class BundleService {
     }
 
     @Transactional
-    public BundleResponse retailerReceive(String bundleId, String retailerUuid, BigDecimal latitude, BigDecimal longitude, String qrId) {
+    public BundleResponse retailerReceive(String bundleId, String retailerUuid, BigDecimal latitude, BigDecimal longitude,
+                                          String qrId, String rotatingCode) {
+        LocationRequirement.require(latitude, longitude, "receive a bundle");
+
         Bundle bundle=getBundleEntity(bundleId);
         // BLOCK if bundle is quarantined or recalled
         if (bundle.isQuarantined()) {
@@ -130,7 +160,8 @@ public class BundleService {
             throw new BusinessException("RETAILER_RECEIPT_INVALID", "Bundle already received by retailer");
         }
 
-        qrService.consumeQr(qrId != null ? qrId : bundle.getQrId(), retailerUuid, latitude, longitude);
+        qrService.consumeQr(qrId != null ? qrId : bundle.getQrId(), retailerUuid, latitude, longitude,
+                rotatingCode, "RETAILER");
 
         bundle.setStatus(LotStatus.AT_RETAILER);
         bundle.setCurrentCustodianUuid(retailerUuid);
@@ -147,6 +178,22 @@ public class BundleService {
                 latitude, longitude, bundle.getQrId(), null
         );
 
+        // Anchor the retail receipt on-chain.
+        Map<String, Object> anchorPayload = new LinkedHashMap<>();
+        anchorPayload.put("bundleId", bundleId);
+        anchorPayload.put("manufacturerLotId", bundle.getManufacturerLotId());
+        anchorPayload.put("retailerUuid", retailerUuid);
+        anchorPayload.put("quantity", bundle.getQuantity());
+        anchorPayload.put("qrId", bundle.getQrId());
+
+        var anchorRef = blockchainAnchorService.anchorRetailerReceipt(
+                bundleId, retailerUuid, anchorPayload);
+        String chainRef = blockchainAnchorService.chainRef(anchorRef);
+        if (chainRef != null) {
+            bundle.setBlockchainRef(chainRef);
+            bundle = bundleRepository.save(bundle);
+        }
+
         log.info("Bundle {} received by retailer {}", bundleId, retailerUuid);
         return toResponse(bundle);
     }
@@ -157,6 +204,26 @@ public class BundleService {
 
     public List<BundleResponse> getAvailableBundles(String custodianUuid) {
         return bundleRepository.findByCurrentCustodianUuid(custodianUuid).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    /**
+     * Bundles waiting for this distributor to take custody, plus the ones they
+     * already hold.
+     */
+    public List<BundleResponse> getDistributorDesk(String distributorUuid) {
+        return bundleRepository.findDistributorDesk(distributorUuid, LotStatus.BUNDLED).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    /**
+     * Bundles released for retail (verified by a distributor and not yet
+     * received), plus the ones this retailer already holds.
+     */
+    public List<BundleResponse> getRetailerDesk(String retailerUuid) {
+        return bundleRepository.findRetailerDesk(retailerUuid, LotStatus.AT_DISTRIBUTOR).stream()
                 .map(this::toResponse)
                 .toList();
     }

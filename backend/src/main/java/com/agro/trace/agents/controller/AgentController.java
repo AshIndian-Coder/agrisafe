@@ -23,8 +23,8 @@ public class AgentController {
     public ResponseEntity<ApiResponse<PagedResponse<LotResponse>>> getAvailableLots(
             Authentication authentication,
             Pageable pageable) {
-        // Agents see lots assigned to them
-        var response = lotService.getAgentLots(authentication.getName(), pageable);
+        // The collection desk: open lots awaiting pickup + the lots this agent holds.
+        var response = lotService.getCollectionDesk(authentication.getName(), pageable);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -40,11 +40,12 @@ public class AgentController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String rotatingCode,
             Authentication authentication) {
         var response = lotService.acceptLot(lotId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId);
+                qrId, rotatingCode);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

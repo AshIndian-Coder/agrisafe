@@ -1,9 +1,10 @@
 package com.agro.trace.qr.controller;
 
+import com.agro.trace.qr.dto.QrCredentialResponse;
 import com.agro.trace.qr.dto.QrScanRequest;
+import com.agro.trace.qr.dto.RotatingCodeResponse;
 import jakarta.validation.Valid;
 import com.agro.trace.common.dto.ApiResponse;
-import com.agro.trace.qr.domain.QrCredential;
 import com.agro.trace.qr.service.QrCodeGenerator;
 import com.agro.trace.qr.service.QrService;
 import lombok.RequiredArgsConstructor;
@@ -22,11 +23,12 @@ public class QrController {
 
     /**
      * Get QR code details (backend state).
+     * The signing secret is never included in this response.
      */
     @GetMapping("/{qrId}")
-    public ResponseEntity<ApiResponse<QrCredential>> getQrDetails(@PathVariable String qrId) {
+    public ResponseEntity<ApiResponse<QrCredentialResponse>> getQrDetails(@PathVariable String qrId) {
         var qr = qrService.getQrDetails(qrId);
-        return ResponseEntity.ok(ApiResponse.success(qr));
+        return ResponseEntity.ok(ApiResponse.success(QrCredentialResponse.from(qr)));
     }
 
     /**
@@ -48,45 +50,43 @@ public class QrController {
 
         return ResponseEntity.ok().headers(headers).body(image);
     }
+
     /**
-     * Get the current 30-second rotating backend code.
-     * The physical QR image remains unchanged.
+     * Get the current rotating backend code.
+     * The physical QR image remains unchanged; only this code rotates.
      */
     @GetMapping("/{qrId}/current-code")
-    public ResponseEntity<ApiResponse<String>> getCurrentRotatingCode(
+    public ResponseEntity<ApiResponse<RotatingCodeResponse>> getCurrentRotatingCode(
             @PathVariable String qrId
     ) {
-        String code = qrService.getCurrentRotatingCode(qrId);
-
-        return ResponseEntity.ok(
-                ApiResponse.success(code)
-        );
+        return ResponseEntity.ok(ApiResponse.success(qrService.currentRotatingCode(qrId)));
     }
+
     /**
      * Validate the current state of a QR (without consuming it).
      */
     @GetMapping("/{qrId}/validate")
-    public ResponseEntity<ApiResponse<QrCredential>> validateQr(@PathVariable String qrId) {
+    public ResponseEntity<ApiResponse<QrCredentialResponse>> validateQr(@PathVariable String qrId) {
         var qr = qrService.validateQrStatus(qrId);
-        return ResponseEntity.ok(ApiResponse.success(qr));
+        return ResponseEntity.ok(ApiResponse.success(QrCredentialResponse.from(qr)));
     }
+
+    /**
+     * Verify a rotating code and consume the QR.
+     */
     @PostMapping("/scan")
-    public ResponseEntity<ApiResponse<QrCredential>> scanRotatingQr(
+    public ResponseEntity<ApiResponse<QrCredentialResponse>> scanRotatingQr(
             @Valid @RequestBody QrScanRequest request
     ) {
-
-        QrCredential qr =
-                qrService.verifyAndConsumeRotatingQr(
-                        request.qrId(),
-                        request.rotatingCode(),
-                        request.scannedByUuid(),
-                        request.scannedByRole(),
-                        request.latitude(),
-                        request.longitude()
-                );
-
-        return ResponseEntity.ok(
-                ApiResponse.success(qr)
+        var qr = qrService.verifyAndConsumeRotatingQr(
+                request.qrId(),
+                request.rotatingCode(),
+                request.scannedByUuid(),
+                request.scannedByRole(),
+                request.latitude(),
+                request.longitude()
         );
+
+        return ResponseEntity.ok(ApiResponse.success(QrCredentialResponse.from(qr)));
     }
 }

@@ -1,8 +1,8 @@
 spring:
   datasource:
-    url: jdbc:mysql://localhost:3306/agro_trace_dev?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8&rewriteBatchedStatements=true
-    username: root
-    password: root
+    url: ${DB_URL:jdbc:mysql://localhost:3306/agrisafe?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8&rewriteBatchedStatements=true}
+    username: ${DB_USERNAME:agro_trace_user}
+    password: ${DB_PASSWORD:agro_trace_pass}
 
   jpa:
     show-sql: true
@@ -19,7 +19,8 @@ logging:
 
 app:
   blockchain:
-    enabled: false
+    # Kept as a placeholder so BLOCKCHAIN_ENABLED=true works in dev too.
+    enabled: ${BLOCKCHAIN_ENABLED:false}
   testing:
     simulated-mode: true
   notification:
