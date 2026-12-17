@@ -1,26 +1,24 @@
 /**
- * Supplier desk — collect packages waiting at a nodal centre and keep the
- * ones already in custody traceable. Receiving is a custody handoff, so it
- * needs both a live location fix and PIN confirmation.
+ * Supplier desk — assigned packages waiting at nodal centres, plus what's
+ * already in custody. Opening a package shows its parent lot lineage and a
+ * Scan QR action; custody changes only after the package QR is scanned.
  */
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
-import { PageHeader, Button, StatusBadge, EmptyState, Spinner, ErrorBanner, GpsPill, Stat } from '../../components/common/UI';
-import { PinConfirm } from '../../components/pin/PinConfirm';
-import { QrThumb } from '../../components/qr/RotatingQr';
+import { PageHeader, StatusBadge, EmptyState, Spinner, ErrorBanner, GpsPill, Stat } from '../../components/common/UI';
 import { Reveal } from '../../components/common/anim';
+import { Icon } from '../../components/icons';
 import { useGps } from '../../hooks/useGps';
 import type { Package, PagedResponse } from '../../types';
 
 export function SupplierDashboard() {
+  const navigate = useNavigate();
   const gps = useGps();
   const [available, setAvailable] = useState<Package[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [receiveTarget, setReceiveTarget] = useState<Package | null>(null);
-  const [showPin, setShowPin] = useState(false);
-  const [receiving, setReceiving] = useState(false);
 
   const fetchAll = async () => {
     setLoading(true);
@@ -43,44 +41,11 @@ export function SupplierDashboard() {
     fetchAll();
   }, []);
 
-  const gpsReady = gps.status === 'ready' && gps.latitude != null && gps.longitude != null;
-
-  const startReceive = (pkg: Package) => {
-    if (!gpsReady) {
-      gps.request();
-      setError('Location is required to receive a package. Turn on location access and try again.');
-      return;
-    }
-    setError(null);
-    setReceiveTarget(pkg);
-    setShowPin(true);
-  };
-
-  const handlePinConfirm = async () => {
-    if (!receiveTarget) return;
-    setReceiving(true);
-    try {
-      await api.post(`/suppliers/packages/${receiveTarget.packageId}/receive`, {
-        query: {
-          latitude: String(gps.latitude as number),
-          longitude: String(gps.longitude as number),
-          ...(receiveTarget.qrId ? { qrId: receiveTarget.qrId } : {}),
-        },
-      });
-      setShowPin(false);
-      setReceiveTarget(null);
-      await fetchAll();
-    } catch (err) {
-      setShowPin(false);
-      setError(err instanceof ApiError ? err.message : 'Receive failed');
-    } finally {
-      setReceiving(false);
-    }
-  };
+  const openPackage = (pkg: Package) => navigate(`/supplier/packages/${pkg.packageId}`);
 
   return (
     <div>
-      <PageHeader title="Supply desk" subtitle="Collect packages from nodal centres and track what is in your custody." />
+      <PageHeader title="Supply desk" subtitle="Open an assigned package to scan its QR and take custody." />
 
       <div className="stat-grid">
         <Stat label="Ready for pickup" value={available.length} tone="gold" />
@@ -89,19 +54,6 @@ export function SupplierDashboard() {
       </div>
 
       <GpsPill status={gps.status} accuracy={gps.accuracy} error={gps.error} />
-
-      {!gpsReady && (
-        <div className="note note-warn">
-          <div>
-            Location is required to receive a package. Turn on location access, then retry.
-            <div style={{ marginTop: 8 }}>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={gps.request}>
-                Enable location
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {error && <ErrorBanner message={error} onRetry={fetchAll} />}
       {loading && <Spinner text="Loading packages…" />}
@@ -117,20 +69,26 @@ export function SupplierDashboard() {
             <div className="stack">
               {available.map((pkg, i) => (
                 <Reveal key={pkg.packageId} delay={Math.min(i, 8) * 50}>
-                  <div className="row">
+                  <div
+                    className="row row-hover"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openPackage(pkg)}
+                    onKeyDown={(e) => e.key === 'Enter' && openPackage(pkg)}
+                  >
                     <div className="row-main">
                       <div className="row-id">{pkg.packageId}</div>
                       <div className="row-sub">
-                        {pkg.quantity} {pkg.unit || 'units'}
-                        {pkg.currentCustodianRole ? ` · at ${pkg.currentCustodianRole.replace(/_/g, ' ').toLowerCase()}` : ''}
+                        {pkg.quantity} {pkg.unit || 'units'} · from lot {pkg.lotId}
+                        {pkg.testingStatus ? ` · tested: ${pkg.testingStatus.replace(/_/g, ' ').toLowerCase()}` : ''}
+                        {pkg.routeSummary ? ` · ${pkg.routeSummary}` : pkg.destinationCity ? ` · to ${pkg.destinationCity}` : ''}
                       </div>
-                      {pkg.qrId && <QrThumb qrId={pkg.qrId} size={44} />}
                     </div>
                     <div className="row-side">
                       <StatusBadge status={pkg.status} />
-                      <Button size="sm" onClick={() => startReceive(pkg)} icon="check">
-                        Receive
-                      </Button>
+                      <span className="btn btn-sm btn-primary" style={{ pointerEvents: 'none' }}>
+                        <Icon name="scan" size={14} /> Open to scan
+                      </span>
                     </div>
                   </div>
                 </Reveal>
@@ -142,19 +100,24 @@ export function SupplierDashboard() {
             In your custody
           </div>
           {packages.length === 0 ? (
-            <EmptyState title="No packages in custody" description="Packages you receive will appear here." icon="box" />
+            <EmptyState title="No packages in custody" description="Packages you scan and take custody of will appear here." icon="box" />
           ) : (
             <div className="stack">
               {packages.map((pkg, i) => (
                 <Reveal key={pkg.packageId} delay={Math.min(i, 8) * 50}>
-                  <div className="row">
+                  <div
+                    className="row row-hover"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openPackage(pkg)}
+                    onKeyDown={(e) => e.key === 'Enter' && openPackage(pkg)}
+                  >
                     <div className="row-main">
                       <div className="row-id">{pkg.packageId}</div>
                       <div className="row-sub">
-                        {pkg.quantity} {pkg.unit || 'units'}
-                        {pkg.currentCustodianRole ? ` · held by ${pkg.currentCustodianRole.replace(/_/g, ' ').toLowerCase()}` : ''}
+                        {pkg.quantity} {pkg.unit || 'units'} · from lot {pkg.lotId}
+                        {pkg.routeSummary ? ` · ${pkg.routeSummary}` : pkg.destinationCity ? ` · to ${pkg.destinationCity}` : ''}
                       </div>
-                      {pkg.qrId && <QrThumb qrId={pkg.qrId} size={44} />}
                     </div>
                     <div className="row-side">
                       <StatusBadge status={pkg.status} />
@@ -166,15 +129,6 @@ export function SupplierDashboard() {
           )}
         </>
       )}
-
-      <PinConfirm
-        open={showPin}
-        title="Receive package"
-        subtitle={`Confirm pickup of ${receiveTarget?.packageId ?? 'this package'}. Your location and PIN are recorded on the custody trail.`}
-        onConfirm={handlePinConfirm}
-        onCancel={() => setShowPin(false)}
-        loading={receiving}
-      />
     </div>
   );
 }

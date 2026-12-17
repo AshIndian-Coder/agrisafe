@@ -150,6 +150,17 @@ export interface Lot {
   currentCustodianUuid?: string;
   currentCustodianRole?: string;
   qrId?: string;
+  /** The farmer's original origin QR (shows as consumed after pickup). */
+  originQrId?: string;
+  assignedCenterId?: string;
+  assignedAgentUuid?: string;
+  /** Manufacturer plant this lot is headed to (set at the first nodal centre). */
+  destinationManufacturerUuid?: string;
+  destinationCity?: string;
+  /** Collecting-agent load (trip) carrying this lot. */
+  tripId?: number;
+  /** Whether the load's unified OTP has been verified at the centre. */
+  tripOtpVerified?: boolean;
   acceptedAt?: string;
   createdAt: string;
   updatedAt?: string;
@@ -181,6 +192,13 @@ export interface Package {
   currentCustodianUuid?: string;
   currentCustodianRole?: string;
   qrId?: string;
+  nodalCenterId?: string;
+  relayDestinationId?: string;
+  destinationManufacturerUuid?: string;
+  destinationCity?: string;
+  assignedSupplierUuid?: string;
+  routeSummary?: string;
+  directDelivery?: boolean;
   testingStatus?: string;
   quarantined: boolean;
   recalled: boolean;
@@ -192,6 +210,61 @@ export interface PackageSplitRequest {
   quantities: number[];
   packageType?: string;
   notes?: string;
+}
+
+// ─── Collecting-agent load (trip) ───
+
+export interface TripLotLine {
+  lotId: string;
+  farmerName?: string;
+  farmName?: string;
+  quantity: number;
+  unit?: string;
+  quantityKg?: number;
+  status?: string;
+  dateTime?: string;
+  location?: string;
+  reason?: string;
+}
+
+export interface TripSummary {
+  tripId: number;
+  agentUuid: string;
+  agentName?: string;
+  nodalCenterId?: string;
+  capacityKg: number;
+  totalKg: number;
+  status: string;
+  otpVerified: boolean;
+  otpVerifiedAt?: string;
+  otpExpiresAt?: string;
+  createdAt?: string;
+  deliveredAt?: string;
+  accepted: TripLotLine[];
+  rejected: TripLotLine[];
+}
+
+/** A lot packed at a nodal centre, with its child packages and QRs. */
+export interface PackedLot {
+  lotId: string;
+  status: LotStatus;
+  quantity: number;
+  unit?: string;
+  assignedCenterId?: string;
+  createdAt?: string;
+  packages: Package[];
+}
+
+/** A manufacturer plant a lot/package can be headed to. */
+export interface DestinationOption {
+  manufacturerUuid: string;
+  name?: string;
+  email?: string;
+  city?: string;
+  distanceKm?: number;
+  /** DIRECT (single chain ≤200 km) or RELAY (nodal hops). */
+  mode?: string;
+  routeSummary?: string;
 }
 
 // ─── Bundle ───
@@ -206,12 +279,35 @@ export interface Bundle {
   currentCustodianUuid?: string;
   currentCustodianRole?: string;
   qrId?: string;
+  nodalCenterId?: string;
+  relayDestinationId?: string;
+  /** QR shared by every numbered item inside the bundle. */
+  itemQrId?: string;
   recalled: boolean;
   quarantined: boolean;
   retailerReceived: boolean;
   distributorVerified: boolean;
+  /** Destination the carrying supplier must deliver to, if already fixed. */
+  nextDestinationUuid?: string;
+  nextDestinationRole?: string;
   notes?: string;
   createdAt: string;
+}
+
+/** A carrier's load: several bundles under one load QR and one OTP. */
+export interface BundleLoad {
+  loadId: string;
+  qrId?: string;
+  leg: 'SUPPLIER_TO_DISTRIBUTOR' | 'DISTRIBUTOR_TO_RETAILER' | string;
+  status: string;
+  createdByUuid?: string;
+  carrierUuid?: string;
+  receiverUuid?: string;
+  receiverRole?: string;
+  totalBundles: number;
+  capacityKg?: number;
+  createdAt?: string;
+  bundles: Bundle[];
 }
 
 // ─── Testing ───
@@ -225,6 +321,33 @@ export interface TestSubmitRequest {
   unit?: string;
   mandatory?: boolean;
   qrId?: string;
+  latitude?: number;
+  longitude?: number;
+  locationName?: string;
+}
+
+export interface StandardRequirement {
+  id: number;
+  testCode?: string;
+  testName: string;
+  parameter?: string;
+  unit?: string;
+  minimumValue?: number | null;
+  maximumValue?: number | null;
+  mandatory: boolean;
+  testMethodReference?: string;
+  notes?: string;
+}
+
+export interface PackageTestContext {
+  packageInfo: Package;
+  lotId: string;
+  productName?: string;
+  productCode?: string;
+  /** Product category — used to pick solid vs liquid test properties. */
+  category?: string;
+  lotUnit?: string;
+  requirements: StandardRequirement[];
 }
 
 export interface TestResultResponse {
@@ -271,8 +394,35 @@ export interface ManufacturerBundle {
   quantity: number;
   unit: string;
   qrId: string;
+  /** QR shared by every numbered item inside the bundle. */
+  itemQrId?: string;
+  items?: Array<{ itemNumber: number; itemQrId: string }>;
   status: LotStatus;
   createdAt: string;
+}
+
+export interface ManufacturerLotLineage {
+  manufacturerLotId: string;
+  inputs: Array<{
+    inputId: string;
+    parentLotId: string;
+    farmerName?: string;
+    farmerUuid?: string;
+    quantity?: number;
+    unit?: string;
+    originAddress?: string;
+  }>;
+}
+
+export interface UserProfile {
+  uuid: string;
+  name: string;
+  email: string;
+  mobileNumber?: string;
+  age?: number;
+  userType: string;
+  organizationId?: number;
+  walletAddress?: string;
 }
 
 export interface ManufacturerLotCreateRequest {
@@ -335,12 +485,83 @@ export interface ProductVerification {
   blockchainStatus?: BlockchainStatus;
   /** Transaction hash of the anchor, when there is one. */
   blockchainTxHash?: string;
+  farmName?: string;
+  farmState?: string;
+  bundleId?: string;
+  /** Production batch (manufacturer lot) behind the bundle. */
+  batchId?: string;
+  /** Every farm origin merged into the batch, as "Farm · State". */
+  originPlaces?: string[];
+  manufacturingDate?: string;
+  expiryDate?: string;
+  purityPercent?: number;
 }
+
+/** A freshly issued transfer code plus the person expected to verify it. */
+export interface IssuedOtp {
+  otp: string;
+  expiresAt?: string;
+  receiverName?: string;
+  receiverEmail?: string;
+  receiverRole?: string;
+}
+
+// ─── Admin console ───
+
+export interface AdminUser {
+  uuid: string;
+  name?: string;
+  email?: string;
+  userType?: string;
+  roles: string[];
+  active: boolean;
+  baseCenterId?: string;
+  territory?: string;
+  createdAt?: string;
+  lastLoginAt?: string;
+}
+
+export interface AdminActivity {
+  eventId: string;
+  action?: string;
+  actorName?: string;
+  actorRole?: string;
+  objectType?: string;
+  objectId?: string;
+  occurredAt?: string;
+  locationName?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+export interface AdminSettings {
+  blockchainAnchoringEnabled: boolean;
+  chainWired: boolean;
+  network?: string;
+  mailEnabled: boolean;
+}
+
+/** Roles the admin console can create. Mirrors the backend UserType enum. */
+export const ADMIN_ROLE_TYPES = [
+  'FARMER',
+  'COLLECTING_AGENT',
+  'TESTING_AGENT',
+  'NODAL_CENTER_AGENT',
+  'SUPPLIER',
+  'MANUFACTURER_EMPLOYEE',
+  'DISTRIBUTOR_EMPLOYEE',
+  'RETAILER',
+  'GOVERNMENT_EMPLOYEE',
+  'GOVERNMENT_INVESTIGATOR',
+  'SYSTEM_ADMIN',
+] as const;
 
 // ─── Flags / Government ───
 
 export interface Flag {
   id: number;
+  /** Business id (FLG-XXXXXXXX) used by the resolve/assign endpoints. */
+  flagId?: string;
   flagType?: string;
   type?: string;
   severity?: string;
@@ -381,9 +602,11 @@ export interface TraceEvent {
   /** The event name the backend actually sends (e.g. LOT_ACCEPTED). */
   action?: string;
   actorUuid?: string;
+  actorName?: string;
   actor?: string;
   actorRole?: string;
   role?: string;
+  locationName?: string;
   previousState?: string;
   newState?: string;
   details?: string;
@@ -410,16 +633,12 @@ export interface QrCredential {
   consumedBy?: string;
   previousQrId?: string;
   nextQrId?: string;
-}
-
-/** One time-window of a QR's rotating code (the printed image never changes). */
-export interface RotatingCode {
-  qrId: string;
-  code: string;
-  windowSeconds: number;
-  /** Epoch milliseconds at which this code expires (server clock). */
-  windowEndsAt: number;
-  status: string;
+  /** Scans allowed in the current stage (null = unlimited). */
+  scanLife?: number | null;
+  /** Scans spent in the current stage. */
+  scanCount?: number;
+  allowedScannerRoles?: string | null;
+  freeScannerRoles?: string | null;
 }
 
 // ─── Government Investigation ───

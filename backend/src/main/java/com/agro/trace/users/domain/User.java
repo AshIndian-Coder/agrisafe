@@ -49,6 +49,21 @@ public class User extends BaseEntity {
     @Column(name = "name", length = 255)
     private String name;
 
+    @Column(name = "age")
+    private Integer age;
+
+    /** Collecting-vehicle capacity in kg (load-trip limit). Null = default 1000 kg. */
+    @Column(name = "vehicle_capacity_kg", precision = 12, scale = 3)
+    private java.math.BigDecimal vehicleCapacityKg;
+
+    /** Nodal centre a supplier works out of (territory matching). */
+    @Column(name = "base_center_id", length = 64)
+    private String baseCenterId;
+
+    /** Human-readable territory, e.g. "Mumbai → Nashik corridor". */
+    @Column(name = "territory", length = 255)
+    private String territory;
+
     @Column(name = "email", length = 255)
     private String email;
 

@@ -89,8 +89,21 @@ public class FlagService {
     }
 
     private Flag findByFlagId(String flagId) {
-        return flagRepository.findByFlagId(flagId)
-                .orElseThrow(() -> new EntityNotFoundException("Flag", flagId));
+        var byBusinessId = flagRepository.findByFlagId(flagId);
+        if (byBusinessId.isPresent()) {
+            return byBusinessId.get();
+        }
+        // Tolerate clients sending the numeric database id.
+        try {
+            long numericId = Long.parseLong(flagId);
+            var byNumericId = flagRepository.findById(numericId);
+            if (byNumericId.isPresent()) {
+                return byNumericId.get();
+            }
+        } catch (NumberFormatException ignored) {
+            // fall through to the not-found error below
+        }
+        throw new EntityNotFoundException("Flag", flagId);
     }
 
     public PagedResponse<Flag> getAllFlags(Pageable pageable) {

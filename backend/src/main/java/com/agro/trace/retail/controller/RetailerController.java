@@ -23,6 +23,8 @@ public class RetailerController {
     private final com.agro.trace.testing.service.TestingService testingService;
     private final BundleService bundleService;
     private final ComplaintService complaintService;
+    private final com.agro.trace.bundles.service.BundleLoadService bundleLoadService;
+    private final com.agro.trace.bundles.service.BundleReportService bundleReportService;
 
     @GetMapping("/bundles")
     public ResponseEntity<ApiResponse<List<BundleResponse>>> getBundles(Authentication auth) {
@@ -36,12 +38,12 @@ public class RetailerController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
-            @RequestParam(required = false) String rotatingCode,
+            @RequestParam(required = false) String locationName,
             Authentication authentication) {
         var response = bundleService.retailerReceive(bundleId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId, rotatingCode);
+                qrId, locationName);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
@@ -80,6 +82,63 @@ public class RetailerController {
             @PathVariable String packageId) {
         var response = testingService.getTestHistory(packageId);
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    // ── Bundle loads ────────────────────────────────────────────────
+
+    /** Loads this retailer is receiving or has accepted. */
+    @GetMapping("/loads")
+    public ResponseEntity<ApiResponse<List<com.agro.trace.bundles.dto.BundleLoadResponse>>> getLoads(
+            Authentication auth) {
+        return ResponseEntity.ok(ApiResponse.success(bundleLoadService.getLoads(auth.getName())));
+    }
+
+    @GetMapping("/loads/{loadId}")
+    public ResponseEntity<ApiResponse<com.agro.trace.bundles.dto.BundleLoadResponse>> getLoad(
+            @PathVariable String loadId) {
+        return ResponseEntity.ok(ApiResponse.success(bundleLoadService.getLoad(loadId)));
+    }
+
+    /**
+     * Accept a load: verify the supplier's load OTP, scan the load QR, then
+     * scan each bundle QR into inventory.
+     */
+    @PostMapping("/loads/{loadId}/accept")
+    public ResponseEntity<ApiResponse<com.agro.trace.bundles.dto.BundleLoadResponse>> acceptLoad(
+            @PathVariable String loadId,
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
+            @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String locationName,
+            Authentication authentication) {
+        var response = bundleLoadService.receiveLoad(loadId, authentication.getName(), qrId,
+                latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
+                longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
+                locationName);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    /** Download the bundles this retailer accepted (PDF or Excel-compatible CSV). */
+    @GetMapping("/bundles/report")
+    public ResponseEntity<byte[]> bundleReport(
+            @RequestParam(defaultValue = "pdf") String format,
+            Authentication authentication) {
+        var lines = bundleReportService.retailerAccepted(authentication.getName());
+        String title = "AgriSafe retailer accepted-bundles report";
+        if ("csv".equalsIgnoreCase(format)) {
+            byte[] body = bundleReportService.renderCsv(title, lines)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return ResponseEntity.ok()
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename=\"agrisafe-accepted-bundles.csv\"")
+                    .contentType(new org.springframework.http.MediaType("text", "csv"))
+                    .body(body);
+        }
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"agrisafe-accepted-bundles.pdf\"")
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .body(bundleReportService.renderPdf(title, lines));
     }
 
 }

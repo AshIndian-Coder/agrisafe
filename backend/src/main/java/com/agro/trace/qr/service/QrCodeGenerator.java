@@ -44,7 +44,11 @@ public class QrCodeGenerator {
             String content = "https://agrotrace.gov.in/verify/" + qrId;
 
             Hashtable<EncodeHintType, Object> hints = new Hashtable<>();
-            hints.put(EncodeHintType.MARGIN, 2);
+            // Generous quiet zone + medium error correction so printed/
+            // screen QRs stay decodable when blurry, dim or partly damaged.
+            hints.put(EncodeHintType.MARGIN, 4);
+            hints.put(EncodeHintType.ERROR_CORRECTION, com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M);
+            hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
 
             QRCodeWriter writer = new QRCodeWriter();
             BitMatrix matrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size, hints);

@@ -5,10 +5,8 @@ import com.agro.trace.qr.domain.QrCredential;
 import java.time.Instant;
 
 /**
- * Public view of a QR credential.
- *
- * <p>Deliberately omits {@code dynamicSecret}: that value is the HMAC key for
- * the rotating code and must never leave the backend.
+ * Public view of a QR credential, including the current stage's scan-life
+ * policy so the holder's screen can show how many scans are left.
  */
 public record QrCredentialResponse(
         String qrId,
@@ -21,7 +19,11 @@ public record QrCredentialResponse(
         Instant consumedAt,
         String consumedBy,
         String previousQrId,
-        String nextQrId
+        String nextQrId,
+        Integer scanLife,
+        int scanCount,
+        String allowedScannerRoles,
+        String freeScannerRoles
 ) {
     public static QrCredentialResponse from(QrCredential qr) {
         return new QrCredentialResponse(
@@ -35,6 +37,10 @@ public record QrCredentialResponse(
                 qr.getConsumedAt(),
                 qr.getConsumedBy(),
                 qr.getPreviousQrId(),
-                qr.getNextQrId());
+                qr.getNextQrId(),
+                qr.getScanLife(),
+                qr.getScanCount(),
+                qr.getAllowedScannerRoles(),
+                qr.getFreeScannerRoles());
     }
 }

@@ -1,0 +1,258 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T00:00:00.000Z",
+  "title": "Design System: AgriSafe",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "AgriSafe Living Green",
+        "canonical": "#167a55",
+        "tonalRamp": ["#041f14", "#0a3a27", "#0e4d36", "#126345", "#167a55", "#3f9a78", "#7cc4a9", "#c8ead9"]
+      },
+      "primary-deep": {
+        "role": "primary",
+        "displayName": "Deep Canopy",
+        "canonical": "#0e4d36",
+        "tonalRamp": ["#03170f", "#062b1d", "#0a3a27", "#0e4d36", "#126345", "#2a6b51", "#5b9a80", "#a9d3c0"]
+      },
+      "pale": {
+        "role": "primary",
+        "displayName": "Mist Green",
+        "canonical": "#e8f5ee",
+        "tonalRamp": ["#0b2b20", "#174f3c", "#2a7359", "#4f9a7d", "#7fbfa5", "#a7d7c0", "#d2ebdf", "#e8f5ee"]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "System Paper",
+        "canonical": "#f5f5f7",
+        "tonalRamp": ["#161618", "#2c2c2e", "#48484a", "#6e6e73", "#a1a1a6", "#c7c7cc", "#e5e5ea", "#f5f5f7"]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#2c2c2e", "#48484a", "#6e6e73", "#929298", "#b8b8bd", "#d9d9de", "#eeeef0", "#ffffff"]
+      },
+      "fill": {
+        "role": "neutral",
+        "displayName": "iOS Fill",
+        "canonical": "#f2f2f7",
+        "tonalRamp": ["#1d1d1f", "#353538", "#545458", "#737378", "#929298", "#b8b8bd", "#d9d9de", "#f2f2f7"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Record Ink",
+        "canonical": "#1d1d1f",
+        "tonalRamp": ["#000000", "#1d1d1f", "#3a3a3c", "#5f6065", "#86868b", "#a1a1a6", "#c7c7cc", "#e5e5ea"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#5f6065",
+        "tonalRamp": ["#19191b", "#303033", "#47474b", "#5f6065", "#7c7c82", "#9d9da3", "#c4c4c9", "#e8e8ec"]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint Graphite",
+        "canonical": "#6e6e73",
+        "tonalRamp": ["#1d1d1f", "#3a3a3c", "#55555a", "#6e6e73", "#8e8e93", "#adadb2", "#d0d0d5", "#f0f0f4"]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgba(60, 60, 67, 0.12)"
+      },
+      "chrome": {
+        "role": "neutral",
+        "displayName": "Chrome",
+        "canonical": "rgba(251, 251, 253, 0.78)"
+      },
+      "success": {
+        "role": "success",
+        "displayName": "Verified Green",
+        "canonical": "#1b7a4b",
+        "tonalRamp": ["#062f1b", "#0d4a2c", "#13633c", "#177044", "#1b7a4b", "#3e9a6a", "#7ac4a0", "#c8eedb"]
+      },
+      "success-soft": {
+        "role": "success",
+        "displayName": "Verified Tint",
+        "canonical": "#e8f7ee",
+        "tonalRamp": ["#0d2d1d", "#1a4a32", "#2d6b48", "#4a8f68", "#6fb48b", "#9bd3b2", "#c8ecd7", "#e8f7ee"]
+      },
+      "danger": {
+        "role": "danger",
+        "displayName": "Recall Red",
+        "canonical": "#c9001b",
+        "tonalRamp": ["#2a0006", "#5c000c", "#8a0013", "#a80018", "#c9001b", "#e23a4b", "#f28a95", "#ffd6da"]
+      },
+      "danger-soft": {
+        "role": "danger",
+        "displayName": "Recall Tint",
+        "canonical": "#ffecec",
+        "tonalRamp": ["#33070a", "#5c1218", "#872329", "#b23d45", "#d15f67", "#e58e94", "#f4c2c5", "#ffecec"]
+      },
+      "warning": {
+        "role": "warning",
+        "displayName": "Attention Amber",
+        "canonical": "#9a4a00",
+        "tonalRamp": ["#2b1400", "#4d2400", "#6e3300", "#843f00", "#9a4a00", "#c46a12", "#e6a24f", "#ffe0b3"]
+      },
+      "warning-soft": {
+        "role": "warning",
+        "displayName": "Attention Tint",
+        "canonical": "#fff4e0",
+        "tonalRamp": ["#33210a", "#543610", "#7a5219", "#a06f2c", "#c48d49", "#e0ac6f", "#f2d3a8", "#fff4e0"]
+      },
+      "info": {
+        "role": "info",
+        "displayName": "Ledger Blue",
+        "canonical": "#005bb5",
+        "tonalRamp": ["#001a36", "#002a57", "#003f7a", "#004f99", "#005bb5", "#3a86d1", "#7fb6e8", "#d1e8ff"]
+      },
+      "info-soft": {
+        "role": "info",
+        "displayName": "Ledger Tint",
+        "canonical": "#eaf3ff",
+        "tonalRamp": ["#0a1f33", "#123a57", "#1d567d", "#2f73a0", "#4f91c2", "#7fb3d9", "#b3d4ea", "#eaf3ff"]
+      },
+      "gold": {
+        "role": "accent",
+        "displayName": "Harvest Gold",
+        "canonical": "#ff9f0a",
+        "tonalRamp": ["#3a2300", "#5c3800", "#7a4b00", "#b26f00", "#ff9f0a", "#ffb84d", "#ffd699", "#fff2d6"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Page titles only; one per view, 30px desktop and 26px mobile." },
+      "title": { "displayName": "Title", "purpose": "Section and card headings at 15px." },
+      "body": { "displayName": "Body", "purpose": "Prose, subtitles, and row metadata at 15px; cap subtitles at 68ch." },
+      "label": { "displayName": "Label", "purpose": "Form labels, buttons, nav groups, and pills at 13px." },
+      "mono": { "displayName": "Mono", "purpose": "Lot IDs, QR tokens, wallet addresses, and quantities only." }
+    },
+    "shadows": [
+      { "name": "ambient-card", "value": "0 1px 2px rgba(0, 0, 0, 0.035), 0 10px 30px -22px rgba(0, 0, 0, 0.18)", "purpose": "Resting grouped surfaces and stat strips." },
+      { "name": "lift", "value": "0 2px 6px rgba(0, 0, 0, 0.04), 0 18px 40px -24px rgba(0, 0, 0, 0.22)", "purpose": "Hovered rows, menus, and popovers." },
+      { "name": "pop", "value": "0 32px 90px -24px rgba(0, 0, 0, 0.35)", "purpose": "Modal sheets over a dimmed scrim." },
+      { "name": "brand-mark", "value": "inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 14px -8px rgba(14, 77, 54, 0.55)", "purpose": "The one dimensional brand tile." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Default state and navigation transition." },
+      { "name": "ease-out-expo", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Modal entry and seal settle." },
+      { "name": "dur-press", "value": "110ms", "purpose": "Press compression to scale 0.97." },
+      { "name": "dur-ui", "value": "180ms", "purpose": "Hover, focus, and color transitions." },
+      { "name": "dur-modal", "value": "320ms", "purpose": "Modal and PIN entry." },
+      { "name": "page-in", "value": "260ms", "purpose": "One entrance per route change." },
+      { "name": "auth-journey", "value": "18s linear infinite", "purpose": "The single authored farm-to-city custody loop; disabled under reduced motion." },
+      { "name": "auth-drift", "value": "44s ease-in-out infinite alternate", "purpose": "Slow parallax drift on the auth illustration." }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "480px" },
+      { "name": "mobile", "value": "640px" },
+      { "name": "tablet", "value": "900px" },
+      { "name": "wide", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single green action on a view.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Create lot</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; font: 600 14px/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; letter-spacing: -0.01em; cursor: pointer; transition: background-color 180ms cubic-bezier(0.22,1,0.36,1), transform 110ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-primary { background: #167a55; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), 0 1px 2px rgba(14,77,54,0.18); } .ds-btn-primary:hover { background: #126b4a; } .ds-btn-primary:active { background: #0f5c40; transform: scale(0.97); } .ds-btn-primary:focus-visible { outline: 2px solid #167a55; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Quiet companion action on an iOS fill.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">View all lots</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; font: 600 14px/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; letter-spacing: -0.01em; cursor: pointer; transition: background-color 180ms cubic-bezier(0.22,1,0.36,1), transform 110ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-secondary { background: #f2f2f7; color: #1d1d1f; } .ds-btn-secondary:hover { background: #e9e9ef; } .ds-btn-secondary:active { transform: scale(0.97); } .ds-btn-secondary:focus-visible { outline: 2px solid #167a55; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Filled 44px field with a green focus ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Origin address</span><input class=\"ds-input\" placeholder=\"Village, district, state\" /></label>",
+      "css": ".ds-field { display: block; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; } .ds-field-label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 600; letter-spacing: -0.008em; color: #3f4045; } .ds-input { width: 100%; min-height: 44px; padding: 10px 14px; background: #f2f2f7; border: 1px solid transparent; border-radius: 12px; color: #1d1d1f; font-size: 15px; letter-spacing: -0.008em; transition: background-color 180ms cubic-bezier(0.22,1,0.36,1), border-color 180ms cubic-bezier(0.22,1,0.36,1), box-shadow 180ms cubic-bezier(0.22,1,0.36,1); } .ds-input::placeholder { color: #6e6e73; opacity: 1; } .ds-input:hover { background: #eeeef3; } .ds-input:focus { outline: none; background: #fff; border-color: #167a55; box-shadow: 0 0 0 4px rgba(22,122,85,0.14); }"
+    },
+    {
+      "name": "Active Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "The current place, marked by a Mist Green pill.",
+      "html": "<button class=\"ds-nav\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 8l-9-5-9 5v8l9 5 9-5V8z\"/><path d=\"M3 8l9 5 9-5\"/><path d=\"M12 13v8\"/></svg>Lots</button>",
+      "css": ".ds-nav { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #e8f5ee; color: #0e4d36; font: 600 13.5px/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; letter-spacing: -0.008em; text-align: left; cursor: pointer; } .ds-nav svg { color: #167a55; flex-shrink: 0; }"
+    },
+    {
+      "name": "Grouped Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "One white sheet with hairline-separated rows.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-row\"><div><div class=\"ds-row-id\">LOT-2026-000148</div><div class=\"ds-row-sub\">1200 kg · Nashik, Maharashtra</div></div><div class=\"ds-row-side\"><span class=\"ds-pill\">Created</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6e6e73\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg></div></div><div class=\"ds-row\"><div><div class=\"ds-row-id\">LOT-2026-000147</div><div class=\"ds-row-sub\">800 kg · Nashik, Maharashtra</div></div><div class=\"ds-row-side\"><span class=\"ds-pill ds-pill-success\">Accepted</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#6e6e73\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"/></svg></div></div></div>",
+      "css": ".ds-card { overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.035), 0 10px 30px -22px rgba(0,0,0,0.18); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; } .ds-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; border-bottom: 1px solid rgba(60,60,67,0.12); } .ds-row:last-child { border-bottom: 0; } .ds-row-id { font: 600 13px/1.4 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace; letter-spacing: -0.01em; color: #1d1d1f; font-variant-numeric: tabular-nums; } .ds-row-sub { margin-top: 3px; font-size: 12.5px; color: #5f6065; } .ds-row-side { display: flex; align-items: center; gap: 10px; flex-shrink: 0; } .ds-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: #eaf3ff; color: #005bb5; font-size: 12px; font-weight: 600; } .ds-pill-success { background: #e8f7ee; color: #1b7a4b; }"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "status-pill",
+      "description": "Soft functional tint with the darker functional tone.",
+      "html": "<span class=\"ds-pill ds-pill-success\">Test passed</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: #e8f7ee; color: #1b7a4b; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; letter-spacing: -0.005em; white-space: nowrap; }"
+    },
+    {
+      "name": "Stat Strip",
+      "kind": "custom",
+      "description": "One sheet divided by hairlines, not four cards.",
+      "html": "<div class=\"ds-stats\"><div class=\"ds-stat\"><div class=\"ds-stat-value\">5</div><div class=\"ds-stat-label\">Total lots</div></div><div class=\"ds-stat\"><div class=\"ds-stat-value ds-gold\">1</div><div class=\"ds-stat-label\">Awaiting pickup</div></div><div class=\"ds-stat\"><div class=\"ds-stat-value ds-green\">4</div><div class=\"ds-stat-label\">In the chain</div></div></div>",
+      "css": ".ds-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; overflow: hidden; border-radius: 16px; background: rgba(60,60,67,0.08); box-shadow: 0 1px 2px rgba(0,0,0,0.035), 0 10px 30px -22px rgba(0,0,0,0.18); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif; } .ds-stat { padding: 18px 20px; background: #fff; } .ds-stat-value { font-size: 28px; font-weight: 600; line-height: 1.08; letter-spacing: -0.032em; color: #1d1d1f; font-variant-numeric: tabular-nums; } .ds-stat-label { margin-top: 4px; font-size: 12.5px; color: #5f6065; } .ds-gold { color: #9a4a00; } .ds-green { color: #1b7a4b; } @media (max-width: 640px) { .ds-stat:last-child:nth-child(odd) { grid-column: 1 / -1; } }"
+    },
+    {
+      "name": "Verification Seal",
+      "kind": "custom",
+      "description": "The one stamped moment: a mint disc and a drawn check.",
+      "html": "<div class=\"ds-seal\"><div class=\"ds-seal-inner\"><svg width=\"46\" height=\"46\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#167a55\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6L9 17l-5-5\"/></svg></div></div>",
+      "css": ".ds-seal { display: inline-grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #f2fbf6, #e8f5ee 62%, #dcf0e4); box-shadow: inset 0 0 0 1px rgba(22,122,85,0.10), 0 16px 34px -24px rgba(14,77,54,0.32); } .ds-seal-inner { display: grid; place-items: center; width: 78px; height: 78px; border-radius: 50%; background: rgba(255,255,255,0.62); box-shadow: inset 0 0 0 1px rgba(22,122,85,0.08); animation: ds-seal-pop 500ms cubic-bezier(0.16,1,0.3,1) both; } @keyframes ds-seal-pop { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: scale(1); } } @media (prefers-reduced-motion: reduce) { .ds-seal-inner { animation: none; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Ledger",
+    "overview": "AgriSafe is a record that many hands touch: a farmer registers a lot, an agent takes custody, a lab passes a test, a distributor receives a bundle, a consumer scans a pack. The interface has to make that chain feel legible and calm at every handover, on a government desk and on a phone in a field. It borrows Apple's material grammar rather than its marketing surfaces: system typography, grouped white sheets on a cool gray field, hairline separators, frosted chrome, and one living green.",
+    "keyCharacteristics": [
+      "Cool system ground with white grouped surfaces and 1px hairline separators.",
+      "System sans for every voice; monospace only for identifiers, quantities, and wallet addresses.",
+      "One brand green (#167a55) on primary actions, active navigation, and the mark; functional state colors stay separate.",
+      "Frosted, blurred chrome on sidebar, top bar, bottom tab bar, and modal scrims only.",
+      "44px minimum touch targets; 12–16px continuous radii; 28px only for the auth card.",
+      "Tabular numerals on stats, quantities, dates, and IDs; negative tracking that grows with size."
+    ],
+    "rules": [
+      { "name": "The One Green Rule", "body": "Brand green is used on at most one primary action per view, the active navigation item, and the mark. Everything else that needs color is a functional state.", "section": "colors" },
+      { "name": "The Hairline Rule", "body": "Separate with a 1px hairline or a change of surface, never with a border plus a shadow plus a fill on the same element.", "section": "colors" },
+      { "name": "The Chrome-Only Rule", "body": "Translucency and blur belong to the frame — sidebar, top bar, bottom tab bar, modal scrims. Content surfaces (cards, lists, fields, rows) stay opaque, because a record you can see through is a record you cannot trust.", "section": "colors" },
+      { "name": "The Tracking-With-Size Rule", "body": "Negative tracking grows with size: -0.011em at 15px, -0.028em at 30px, -0.038em at 48px. Never exceed -0.04em.", "section": "typography" },
+      { "name": "The Resting-Flat Rule", "body": "Surfaces are flat at rest. Shadow appears as a response to state — hover, lift, or modal focus — never as decoration around every card.", "section": "elevation" },
+      { "name": "The 44px Rule", "body": "Every interactive target measures at least 44x44px — buttons, fields, nav items, icon buttons, and tab bar cells. 32px compact controls are allowed only in dense desktop table headers, never on a touch layout.", "section": "components" }
+    ],
+    "dos": [
+      "Do use #f5f5f7 as the field and white grouped sheets for content; separate with hairlines.",
+      "Do keep one brand-green primary action per view and let functional tones carry state.",
+      "Do set display type at 30px/600/-0.028em (26px on mobile) and body at 15px/1.47.",
+      "Do use tabular numerals for every quantity, date, ID, and stat.",
+      "Do give every touch target at least 44px and keep press feedback at scale 0.97.",
+      "Do let fixed chrome blur; keep content surfaces opaque.",
+      "Do honor reduced motion, reduced transparency, and increased contrast."
+    ],
+    "donts": [
+      "Don't reintroduce the warm-paper, beige, or serif-display world this system replaced.",
+      "Don't put a border, a shadow, and a fill on the same resting surface.",
+      "Don't apply backdrop blur to cards, lists, or forms.",
+      "Don't use colored halos, zero-offset glows, or gradient text.",
+      "Don't use a kicker or eyebrow label above a heading; the heading carries itself.",
+      "Don't use monospace for prose or button labels — only identifiers, amounts, and addresses.",
+      "Don't mark more than one navigation item active; the deepest matching route wins."
+    ]
+  }
+}

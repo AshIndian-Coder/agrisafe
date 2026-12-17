@@ -28,6 +28,10 @@ public class NearestAgentService {
         private final double latitude;
         private final double longitude;
         private final double maxRadiusKm;
+        /** Holding capacity in kg of bulk handled this cycle. */
+        private double capacityKg = 20000;
+        /** False when the centre is closed (maintenance/holiday). */
+        private boolean active = true;
     }
 
     @PostConstruct
@@ -58,8 +62,7 @@ public class NearestAgentService {
      * Finds the nearest nodal center to given GPS coordinates.
      * Returns the top N closest centers within max radius.
      */
-    public List<NodalCenterLocation> findNearestCenters(double latitude, double longitude, int limit) {
-        return centers.stream()
+    public List<NodalCenterLocation> findNearestCenters(double latitude, double longitude, int limit) {        return centers.stream()
             .map(c -> new AbstractMap.SimpleEntry<>(c, haversine(latitude, longitude, c.getLatitude(), c.getLongitude())))
             .filter(e -> e.getValue() <= e.getKey().getMaxRadiusKm())
             .sorted(Comparator.comparingDouble(Map.Entry::getValue))
@@ -75,6 +78,40 @@ public class NearestAgentService {
     public NodalCenterLocation findNearest(double latitude, double longitude) {
         var results = findNearestCenters(latitude, longitude, 1);
         return results.isEmpty() ? null : results.get(0);
+    }
+
+    /** Every seeded centre (for routing decisions). */
+    public List<NodalCenterLocation> allCenters() {
+        return List.copyOf(centers);
+    }
+
+    /** Manufacturer plant cities that are not nodal centres, with coordinates. */
+    private static final Map<String, double[]> PLANT_CITIES = Map.of(
+            "Vasai", new double[]{19.3919, 72.8397},
+            "Vaijapur", new double[]{19.9260, 74.7280},
+            "Thane", new double[]{19.2183, 72.9781}
+    );
+
+    /**
+     * Coordinates for a city: a seeded nodal centre first, then a known
+     * manufacturer plant city. Empty when the city is unknown.
+     */
+    public Optional<double[]> cityCoords(String city) {
+        if (city == null || city.isBlank()) return Optional.empty();
+        String c = city.trim();
+        var centre = centers.stream().filter(x -> x.getCity().equalsIgnoreCase(c)).findFirst();
+        if (centre.isPresent()) {
+            return Optional.of(new double[]{centre.get().getLatitude(), centre.get().getLongitude()});
+        }
+        return PLANT_CITIES.entrySet().stream()
+                .filter(e -> e.getKey().equalsIgnoreCase(c))
+                .map(Map.Entry::getValue)
+                .findFirst();
+    }
+
+    public NodalCenterLocation findById(String centerId) {
+        if (centerId == null) return null;
+        return centers.stream().filter(c -> c.getCenterId().equals(centerId)).findFirst().orElse(null);
     }
 
     /**

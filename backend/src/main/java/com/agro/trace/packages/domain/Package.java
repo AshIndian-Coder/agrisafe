@@ -48,6 +48,23 @@ public class Package extends BaseEntity {
     @Column(name = "qr_id", length = 64)
     private String qrId;
 
+    @Column(name = "nodal_center_id", length = 64)
+    private String nodalCenterId;
+
+    @Column(name = "relay_destination_id", length = 64)
+    private String relayDestinationId;
+
+    /** Manufacturer plant this sub-lot is headed to (inherited / overridable). */
+    @Column(name = "destination_manufacturer_uuid", length = 36)
+    private String destinationManufacturerUuid;
+
+    @Column(name = "destination_city", length = 100)
+    private String destinationCity;
+
+    /** Supplier assigned to carry this package onward from the nodal centre. */
+    @Column(name = "assigned_supplier_uuid", length = 36)
+    private String assignedSupplierUuid;
+
     @Column(name = "parent_package_id", length = 64)
     private String parentPackageId;
 

@@ -1,9 +1,6 @@
 package com.agro.trace.qr.controller;
 
 import com.agro.trace.qr.dto.QrCredentialResponse;
-import com.agro.trace.qr.dto.QrScanRequest;
-import com.agro.trace.qr.dto.RotatingCodeResponse;
-import jakarta.validation.Valid;
 import com.agro.trace.common.dto.ApiResponse;
 import com.agro.trace.qr.service.QrCodeGenerator;
 import com.agro.trace.qr.service.QrService;
@@ -20,6 +17,7 @@ public class QrController {
 
     private final QrService qrService;
     private final QrCodeGenerator qrCodeGenerator;
+    private final com.agro.trace.bundles.repository.BundleRepository bundleRepository;
 
     /**
      * Get QR code details (backend state).
@@ -52,17 +50,6 @@ public class QrController {
     }
 
     /**
-     * Get the current rotating backend code.
-     * The physical QR image remains unchanged; only this code rotates.
-     */
-    @GetMapping("/{qrId}/current-code")
-    public ResponseEntity<ApiResponse<RotatingCodeResponse>> getCurrentRotatingCode(
-            @PathVariable String qrId
-    ) {
-        return ResponseEntity.ok(ApiResponse.success(qrService.currentRotatingCode(qrId)));
-    }
-
-    /**
      * Validate the current state of a QR (without consuming it).
      */
     @GetMapping("/{qrId}/validate")
@@ -72,21 +59,55 @@ public class QrController {
     }
 
     /**
-     * Verify a rotating code and consume the QR.
+     * Resolve any scanned QR (bundle QR or an item QR inside a bundle) to the
+     * object it belongs to. Item scans resolve to their parent bundle.
      */
-    @PostMapping("/scan")
-    public ResponseEntity<ApiResponse<QrCredentialResponse>> scanRotatingQr(
-            @Valid @RequestBody QrScanRequest request
-    ) {
-        var qr = qrService.verifyAndConsumeRotatingQr(
-                request.qrId(),
-                request.rotatingCode(),
-                request.scannedByUuid(),
-                request.scannedByRole(),
-                request.latitude(),
-                request.longitude()
-        );
+    @GetMapping("/{qrId}/resolve")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> resolveQr(@PathVariable String qrId) {
+        var credential = qrService.getQrDetails(qrId);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("qrId", credential.getQrId());
+        out.put("objectType", credential.getObjectType());
+        out.put("objectId", credential.getObjectId());
+        out.put("stage", credential.getStage());
+        out.put("status", credential.getStatus() != null ? credential.getStatus().name() : null);
 
+        String bundleId = null;
+        if ("BUNDLE_ITEM".equals(credential.getObjectType()) || "BUNDLE".equals(credential.getObjectType())) {
+            bundleId = credential.getObjectId();
+        }
+        if (bundleId != null) {
+            out.put("bundleId", bundleId);
+            bundleRepository.findByBundleId(bundleId).ifPresent(b ->
+                    out.put("manufacturerLotId", b.getManufacturerLotId()));
+        }
+        return ResponseEntity.ok(ApiResponse.success(out));
+    }
+
+    /**
+     * Report a rescan of an already-consumed QR. The receiving app calls this
+     * the moment a scan decodes a consumed code; a critical flag is raised
+     * for the government/police desk and the chain branch is quarantined.
+     */
+    @PostMapping("/{qrId}/report-rescan")
+    public ResponseEntity<ApiResponse<QrCredentialResponse>> reportRescan(
+            @PathVariable String qrId,
+            @RequestBody(required = false) java.util.Map<String, Object> body,
+            org.springframework.security.core.Authentication authentication) {
+        java.math.BigDecimal lat = null;
+        java.math.BigDecimal lng = null;
+        if (body != null) {
+            Object la = body.get("latitude");
+            Object lo = body.get("longitude");
+            if (la != null) lat = new java.math.BigDecimal(String.valueOf(la));
+            if (lo != null) lng = new java.math.BigDecimal(String.valueOf(lo));
+        }
+        String role = authentication != null && authentication.getAuthorities() != null
+                ? authentication.getAuthorities().stream().map(Object::toString).findFirst().orElse(null)
+                : null;
+        var qr = qrService.reportRescan(qrId, authentication != null ? authentication.getName() : null,
+                role, lat, lng);
         return ResponseEntity.ok(ApiResponse.success(QrCredentialResponse.from(qr)));
     }
+
 }

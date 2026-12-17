@@ -21,9 +21,6 @@ public class QrScanHistory extends BaseEntity {
     @Column(name = "qr_id", nullable = false, length = 64)
     private String qrId;
 
-    @Column(name = "rotating_code_hash", nullable = false, length = 128)
-    private String rotatingCodeHash;
-
     @Column(name = "scan_timestamp", nullable = false)
     private Instant scanTimestamp;
 

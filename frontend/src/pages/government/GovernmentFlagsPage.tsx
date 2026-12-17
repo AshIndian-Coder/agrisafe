@@ -44,7 +44,7 @@ export function GovernmentFlagsPage() {
               <div className="card card-pad">
                 <div className="flex-between">
                   <div className="row-main">
-                    <div className="row-id" style={{ fontFamily: 'Inter', fontSize: 15 }}>
+                    <div className="row-id" style={{ fontFamily: 'inherit', fontSize: 15 }}>
                       Flag #{f.id} <span className="hint-mono">{f.flagType || f.type}</span>
                     </div>
                     {f.description && <div className="row-sub">{f.description}</div>}

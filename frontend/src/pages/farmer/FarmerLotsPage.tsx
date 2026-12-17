@@ -76,7 +76,7 @@ export function FarmerLotsPage() {
               <div className="row-side">
                 {lot.recalled && <StatusBadge status="RECALLED" />}
                 <StatusBadge status={lot.status} />
-                <Icon name="arrowRight" size={16} style={{ color: '#6e7669' }} />
+                <Icon name="arrowRight" size={16} style={{ color: 'var(--color-muted)' }} />
               </div>
             </button>
           ))}

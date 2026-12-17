@@ -48,6 +48,10 @@ public class LotService {
     private final TraceEventService traceEventService;
     private final com.agro.trace.routing.service.NearestAgentService nearestAgentService;
     private final com.agro.trace.routing.service.MockRoutingService routingService;
+    private final com.agro.trace.routing.service.NodalRoutingService nodalRoutingService;
+    private final com.agro.trace.transfers.service.TransferOtpService transferOtpService;
+    private final com.agro.trace.agents.service.AgentLoadService agentLoadService;
+    private final com.agro.trace.organizations.repository.OrganizationRepository organizationRepository;
     private final BlockchainAnchorService blockchainAnchorService;
 
     private static final Set<LotStatus> DELETABLE_STATUSES = Set.of(LotStatus.CREATED);
@@ -94,19 +98,26 @@ public class LotService {
 
         lot = lotRepository.save(lot);
 
-        // Auto-assign nearest nodal center if GPS provided
+        // Auto-assign via the nodal routing algorithm: nearest active centre
+        // with capacity for this quantity (falling through to the next
+        // nearest when full/closed), plus the least-loaded collecting agent.
         if (request.latitude() != null && request.longitude() != null) {
-            var nearest = nearestAgentService.findNearest(request.latitude().doubleValue(), request.longitude().doubleValue());
-            if (nearest != null) {
-                lot.setNodalCenterId(Long.valueOf(nearest.getCenterId().hashCode()));
-                log.info("Assigned nearest center: {} ({}) to lot {}", nearest.getName(), nearest.getCity(), lotId);
-                lot.setOriginAddress(nearest.getCity() + ", " + nearest.getState());
-            }
+            Lot lotRef = lot;
+            nodalRoutingService.assignLot(
+                    request.latitude().doubleValue(), request.longitude().doubleValue(), lot.getQuantity())
+                    .ifPresent(assignment -> {
+                        lotRef.setAssignedCenterId(assignment.center().getCenterId());
+                        lotRef.setAssignedAgentUuid(assignment.agentUuid());
+                        log.info("Routing: lot {} -> centre {} ({:.1f}km), agent {}",
+                                lotId, assignment.center().getCenterId(), assignment.distanceKm(), assignment.agentUuid());
+                    });
         }
 
 
         // Generate QR for the lot
         String qrId = qrService.generateQr("LOT", lotId, "CREATED");
+        // One scan: the collecting agent takes the lot from the farmer.
+        qrService.renewStage(qrId, "CREATED", 1, "COLLECTING_AGENT", null);
         lot.setQrId(qrId);
         lot = lotRepository.save(lot);
 
@@ -144,7 +155,7 @@ public class LotService {
 
     @Transactional
     public LotResponse acceptLot(String lotId, String agentUuid, BigDecimal latitude, BigDecimal longitude,
-                                 String qrId, String rotatingCode) {
+                                 String qrId, String locationName) {
         LocationRequirement.require(latitude, longitude, "accept a lot");
         Lot lot = lotRepository.findByLotId(lotId)
                 .orElseThrow(() -> new EntityNotFoundException("Lot", lotId));
@@ -153,9 +164,17 @@ public class LotService {
             throw new InvalidStateTransitionException("Lot cannot be accepted in current state: " + lot.getStatus());
         }
 
-        // Validate QR (and the rotating code when the agent scanned it)
-        qrService.consumeQr(qrId != null ? qrId : lot.getQrId(), agentUuid, latitude, longitude,
-                rotatingCode, "COLLECTING_AGENT");
+        // Vehicle capacity first: never consume the farmer's QR for a lot
+        // that cannot physically join this load.
+        agentLoadService.checkCapacityFor(agentUuid, lot);
+
+        // The scanned QR must be this lot's current credential.
+        String qrToConsume = qrId != null ? qrId : lot.getQrId();
+        if (lot.getQrId() != null && !lot.getQrId().equals(qrToConsume)) {
+            throw new BusinessException("QR_MISMATCH",
+                    "This QR code does not belong to lot " + lotId + ".", 400);
+        }
+        qrService.consumeQr(qrToConsume, agentUuid, latitude, longitude, "COLLECTING_AGENT");
 
         lot.setStatus(LotStatus.ACCEPTED);
         lot.setAcceptedAt(Instant.now());
@@ -164,10 +183,13 @@ public class LotService {
         lot.setCurrentCustodianRole("COLLECTING_AGENT");
         lot = lotRepository.save(lot);
 
-        // Generate new QR for next stage
-        String newQrId = qrService.generateQr("LOT", lotId, "ACCEPTED");
-        lot.setQrId(newQrId);
-        lot = lotRepository.save(lot);
+        // The printed QR is permanent: only its stage and secret advance.
+        // Next stage: one scan by the nodal centre.
+        qrService.renewStage(qrToConsume, "ACCEPTED", 1, "NODAL_CENTER_AGENT", null);
+        String newQrId = qrToConsume;
+
+        // The lot joins the agent's current vehicle load (trip).
+        agentLoadService.assignLotToTrip(agentUuid, lot);
 
         traceEventService.recordEvent(
                 ActionType.LOT_ACCEPTED,
@@ -175,7 +197,7 @@ public class LotService {
                 agentUuid, "COLLECTING_AGENT",
                 LotStatus.CREATED.name(), LotStatus.ACCEPTED.name(),
                 latitude, longitude,
-                newQrId, null
+                newQrId, null, locationName
         );
 
         // Anchor the custody handover on-chain.
@@ -256,6 +278,166 @@ public class LotService {
                 .toList();
     }
 
+    @Transactional
+    public LotResponse receiveAtNodal(String lotId, String nodalUuid, String qrId,
+                                      BigDecimal latitude, BigDecimal longitude, String locationName) {
+        LocationRequirement.require(latitude, longitude, "receive a lot at the nodal centre");
+        Lot lot = lotRepository.findByLotId(lotId)
+                .orElseThrow(() -> new EntityNotFoundException("Lot", lotId));
+
+        if (lot.getStatus() != LotStatus.ACCEPTED) {
+            throw new InvalidStateTransitionException(
+                    "Lot cannot be received at a nodal centre in current state: " + lot.getStatus());
+        }
+
+        // Carrier OTP gate: one unified load OTP verified by this nodal
+        // centre covers every lot in the agent's load. Legacy lots without
+        // a trip fall back to the per-lot transfer OTP.
+        if (lot.getTripId() != null) {
+            agentLoadService.requireTripVerified(lot.getTripId(), nodalUuid);
+        } else {
+            transferOtpService.requireVerifiedOtp(nodalUuid, lotId);
+        }
+
+        String qrToConsume = qrId != null ? qrId : lot.getQrId();
+        if (lot.getQrId() != null && !lot.getQrId().equals(qrToConsume)) {
+            throw new BusinessException("QR_MISMATCH",
+                    "This QR code does not belong to lot " + lotId + ".", 400);
+        }
+        qrService.consumeQr(qrToConsume, nodalUuid, latitude, longitude, "NODAL_CENTER_AGENT");
+
+        String previousCustodian = lot.getCurrentCustodianUuid();
+        lot.setStatus(LotStatus.AT_NODAL_CENTER);
+        lot.setCurrentCustodianUuid(nodalUuid);
+        lot.setCurrentCustodianRole("NODAL_CENTER_AGENT");
+
+        // The lot itself has no more scans: its packages take over.
+        qrService.renewStage(qrToConsume, "AT_NODAL_CENTER", 0, null, null);
+        String newQrId = qrToConsume;
+        lot = lotRepository.save(lot);
+
+        traceEventService.recordEvent(
+                ActionType.CUSTODY_TRANSFERRED,
+                "LOT", lotId,
+                nodalUuid, "NODAL_CENTER_AGENT",
+                LotStatus.ACCEPTED.name(), LotStatus.AT_NODAL_CENTER.name(),
+                latitude, longitude,
+                newQrId, "{\"fromCustodian\":\"" + previousCustodian + "\"}", locationName
+        );
+
+        // Close the load when its last lot has been handed over.
+        agentLoadService.onLotDelivered(lot);
+
+        log.info("Lot {} received at nodal centre {} by {}", lotId, lot.getAssignedCenterId(), nodalUuid);
+        return toResponse(lot);
+    }
+
+    /**
+     * The collecting agent declines a lot at pickup. The rejection is
+     * stamped (who, when, where, why) and lands in the rejected section
+     * of that agent's load report at the nodal centre.
+     */
+    @Transactional
+    public LotResponse rejectLot(String lotId, String agentUuid, String reason,
+                                 BigDecimal latitude, BigDecimal longitude, String locationName) {
+        LocationRequirement.require(latitude, longitude, "reject a lot");
+        Lot lot = lotRepository.findByLotId(lotId)
+                .orElseThrow(() -> new EntityNotFoundException("Lot", lotId));
+
+        if (lot.getStatus() != LotStatus.CREATED) {
+            throw new InvalidStateTransitionException(
+                    "Only an uncollected lot can be rejected (current: " + lot.getStatus() + ").");
+        }
+        // The collection desk is a shared pool: the agent at the farm decides.
+
+        String cleanReason = reason == null ? "" : reason.replace("\\", "").replace("\"", "").trim();
+        lot.setStatus(LotStatus.REJECTED);
+        lot.setRejectedBy(agentUuid);
+        lot.setRejectedAt(Instant.now());
+        lot.setRejectedReason(cleanReason.isEmpty() ? null : cleanReason);
+        lot.setCurrentCustodianUuid(agentUuid);
+        lot.setCurrentCustodianRole("COLLECTING_AGENT");
+        lot = lotRepository.save(lot);
+
+        traceEventService.recordEvent(
+                ActionType.LOT_REJECTED,
+                "LOT", lotId,
+                agentUuid, "COLLECTING_AGENT",
+                LotStatus.CREATED.name(), LotStatus.REJECTED.name(),
+                latitude, longitude,
+                null, "{\"reason\":\"" + cleanReason + "\"}", locationName
+        );
+
+        log.info("Lot {} rejected by agent {}: {}", lotId, agentUuid, cleanReason);
+        return toResponse(lot);
+    }
+
+    /**
+     * The nodal centre sets where this lot is headed: a manufacturer plant.
+     * Done once at first receipt (before packages are generated); every
+     * sub-lot inherits it, and the routing layer decides direct (≤200 km)
+     * vs relayed delivery from there.
+     */
+    @Transactional
+    public LotResponse setDestination(String lotId, String manufacturerUuid, String actorUuid) {
+        Lot lot = lotRepository.findByLotId(lotId)
+                .orElseThrow(() -> new EntityNotFoundException("Lot", lotId));
+
+        if (lot.getStatus() != LotStatus.AT_NODAL_CENTER && lot.getStatus() != LotStatus.PACKAGED) {
+            throw new InvalidStateTransitionException(
+                    "Destination can only be set after the lot is received at a nodal centre (current: "
+                            + lot.getStatus() + ").");
+        }
+
+        User manufacturer = userRepository.findByUuid(manufacturerUuid)
+                .orElseThrow(() -> new EntityNotFoundException("Manufacturer", manufacturerUuid));
+        if (manufacturer.getUserType() != com.agro.trace.users.domain.UserType.MANUFACTURER_EMPLOYEE) {
+            throw new BusinessException("INVALID_MANUFACTURER",
+                    "Selected user is not a manufacturer employee.", 400);
+        }
+        String city = manufacturer.getOrganizationId() != null
+                ? organizationRepository.findById(manufacturer.getOrganizationId())
+                        .map(org -> org.getCity()).orElse(null)
+                : null;
+        if (city == null || city.isBlank()
+                || nodalRoutingService.coordsForCity(city).isEmpty()) {
+            throw new BusinessException("DESTINATION_UNKNOWN",
+                    "That manufacturer's plant location is not known. Pick a manufacturer with a recorded city.", 400);
+        }
+
+        lot.setDestinationManufacturerUuid(manufacturerUuid);
+        lot.setDestinationCity(city);
+        lot = lotRepository.save(lot);
+
+        traceEventService.recordEvent(
+                ActionType.CUSTODY_TRANSFERRED,
+                "LOT", lotId,
+                actorUuid, "NODAL_CENTER_AGENT",
+                lot.getStatus().name(), lot.getStatus().name(),
+                lot.getOriginLatitude(), lot.getOriginLongitude(),
+                lot.getQrId(),
+                "{\"destinationManufacturerUuid\":\"" + manufacturerUuid + "\",\"destinationCity\":\"" + city + "\"}",
+                null
+        );
+
+        log.info("Lot {} destination set to {} ({}) by {}", lotId, city, manufacturerUuid, actorUuid);
+        return toResponse(lot);
+    }
+
+    /** Lots waiting at nodal centres: accepted by agents + already here. */
+    public List<LotResponse> getNodalIncoming(String nodalUuid) {
+        var incoming = lotRepository.findByStatus(LotStatus.ACCEPTED);
+        var mine = lotRepository.findByCurrentCustodianUuidOrderByCreatedAtDesc(
+                nodalUuid, org.springframework.data.domain.Pageable.unpaged()).stream()
+                .filter(l -> l.getStatus() == LotStatus.AT_NODAL_CENTER || l.getStatus() == LotStatus.PACKAGED)
+                .toList();
+        var combined = new java.util.ArrayList<Lot>();
+        combined.addAll(incoming);
+        combined.addAll(mine);
+        combined.sort(java.util.Comparator.comparing(Lot::getCreatedAt, java.util.Comparator.nullsLast(java.time.Instant::compareTo)));
+        return combined.stream().map(this::toResponse).toList();
+    }
+
     private LotResponse toResponse(Lot lot) {
         return new LotResponse(
                 lot.getLotId(),
@@ -272,11 +454,18 @@ public class LotService {
                 lot.getCurrentCustodianUuid(),
                 lot.getCurrentCustodianRole(),
                 lot.getQrId(),
+                qrService.getOriginQrId("LOT", lot.getLotId(), "CREATED"),
+                lot.getAssignedCenterId(),
+                lot.getAssignedAgentUuid(),
                 lot.getAcceptedAt(),
                 lot.getCreatedAt(),
                 lot.getUpdatedAt(),
                 lot.isRecalled(),
-                lot.getNotes()
+                lot.getNotes(),
+                lot.getTripId(),
+                agentLoadService.isTripVerified(lot.getTripId()),
+                lot.getDestinationManufacturerUuid(),
+                lot.getDestinationCity()
         );
     }
 }

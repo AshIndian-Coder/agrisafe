@@ -104,8 +104,14 @@ public class SecurityConfig {
                 // Government endpoints
                 .requestMatchers("/government/**").hasAnyAuthority("ROLE_GOVERNMENT_EMPLOYEE", "ROLE_GOVERNMENT_INVESTIGATOR")
 
+                // Admin console (participants, activity, runtime settings)
+                .requestMatchers("/admin/**").hasAuthority("ROLE_SYSTEM_ADMIN")
+
                 // Lot endpoints
                 .requestMatchers("/lots/**").authenticated()
+
+                // Generic trace lookups (any signed-in role)
+                .requestMatchers("/trace/**").authenticated()
 
                 // QR endpoints. The PNG itself only encodes the random QR id
                 // (already public on the printed label) and is loaded by an

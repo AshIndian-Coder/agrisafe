@@ -12,7 +12,10 @@ import com.agro.trace.users.domain.User;
 import com.agro.trace.users.domain.UserType;
 import com.agro.trace.users.repository.RoleRepository;
 import com.agro.trace.users.repository.UserRepository;
-import jakarta.transaction.Transactional;
+// Spring's annotation (not jakarta's): failed-attempt counters are written in
+// the same transaction that then throws, so the exception must NOT roll the
+// increment back.
+import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -118,7 +121,7 @@ public class AuthService {
         return jwtService.generateEmailVerificationToken(email.toLowerCase().trim());
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = com.agro.trace.common.exception.BusinessException.class)
     public boolean verifyOtp(String email, String otp, String purpose) {
         Optional<EmailOtp> latestOpt = emailOtpRepository.findLatestUnverified(email.toLowerCase().trim(), purpose);
         if (latestOpt.isEmpty()) {
@@ -194,7 +197,7 @@ public class AuthService {
         return generateAuthResponse(user);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = com.agro.trace.common.exception.BusinessException.class)
     public AuthResponse login(LoginRequest request) {
         String email = request.email().toLowerCase().trim();
         User user = userRepository.findByEmail(email)
@@ -242,7 +245,7 @@ public class AuthService {
         return userRepository.findByEmail(email.toLowerCase().trim()).isPresent();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = com.agro.trace.common.exception.BusinessException.class)
     public AuthResponse unlockApp(String userUuid, String pin) {
         User user = userRepository.findByUuid(userUuid)
                 .orElseThrow(() -> new EntityNotFoundException("User", userUuid));
@@ -257,7 +260,7 @@ public class AuthService {
      * tokens. Shares the login lockout counter so a compromised session cannot
      * brute-force the PIN unnoticed.
      */
-    @Transactional
+    @Transactional(noRollbackFor = com.agro.trace.common.exception.BusinessException.class)
     public void verifyPin(String userUuid, String pin) {
         User user = userRepository.findByUuid(userUuid)
                 .orElseThrow(() -> new EntityNotFoundException("User", userUuid));

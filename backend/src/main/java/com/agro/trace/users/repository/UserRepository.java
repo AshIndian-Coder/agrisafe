@@ -40,6 +40,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     Optional<User> findByEmail(String email);
 
+    java.util.List<User> findByUserType(com.agro.trace.users.domain.UserType userType);
+
     boolean existsByEmail(String email);
 
     @Query("SELECT u FROM User u JOIN FETCH u.roles WHERE u.uuid = :uuid")

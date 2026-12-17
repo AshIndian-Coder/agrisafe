@@ -32,6 +32,7 @@ public class WalletService {
 
     private final UserRepository userRepository;
     private final BlockchainProperties blockchainProperties;
+    private final com.agro.trace.admin.service.SystemSettingsService systemSettings;
 
     /**
      * The wallet state of a participant.
@@ -92,7 +93,7 @@ public class WalletService {
         return new WalletResponse(
                 linked ? address : null,
                 blockchainProperties.getTargetNetwork(),
-                blockchainProperties.isEnabled(),
+                blockchainProperties.isEnabled() && systemSettings.isBlockchainAnchoringEnabled(),
                 linked ? "WALLET" : "RELAYER_FALLBACK");
     }
 

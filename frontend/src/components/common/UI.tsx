@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Icon, type IconName } from '../icons';
 import { humanize } from '../../core/format';
+import { CountUp } from './anim';
 
 // ─── Status tones ───
 
@@ -167,7 +168,7 @@ export function DataRow({ label, value, mono }: { label: string; value: ReactNod
 
 // ─── Button ───
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost' | 'ghost-danger';
 
 export function Button({
   children,
@@ -202,10 +203,53 @@ export function Button({
     .join(' ');
 
   return (
-    <button type={type} onClick={onClick} disabled={disabled || loading} className={classes} style={customStyle}>
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled || loading}
+      className={classes}
+      style={customStyle}
+      data-loading={loading ? '' : undefined}
+      aria-busy={loading || undefined}
+    >
       {loading && <span className="btn-spin" aria-hidden="true" />}
       {!loading && icon && <Icon name={icon} size={15} />}
       {children}
+      {loading && (
+        <span className="btn-progress" aria-hidden="true">
+          <span />
+        </span>
+      )}
+    </button>
+  );
+}
+
+// ─── Toggle ───
+
+/** The iOS switch: squashes under the press, glides the thumb to its state. */
+export function Toggle({
+  checked,
+  onChange,
+  disabled,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className="switch"
+      data-on={checked}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="switch-thumb" />
     </button>
   );
 }
@@ -226,8 +270,7 @@ export function Stat({
   return (
     <div className={`stat t-${tone}`}>
       <div className="stat-value">
-        {value.toLocaleString('en-IN')}
-        {suffix}
+        <CountUp value={value} suffix={suffix} />
       </div>
       <div className="stat-label">{label}</div>
     </div>
@@ -250,7 +293,7 @@ export function EmptyState({
   return (
     <div className="empty">
       <div className="empty-icon">
-        <Icon name={icon} size={21} />
+        <Icon name={icon} size={26} />
       </div>
       <div className="empty-title">{title}</div>
       <div className="empty-desc">{description}</div>
@@ -272,9 +315,15 @@ export function Spinner({ text }: { text?: string }) {
 
 export function SkeletonList({ rows = 3 }: { rows?: number }) {
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" aria-busy="true">
       {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="skel" />
+        <div key={i} className="skel-row">
+          <div className="skel-avatar" />
+          <div className="skel-lines">
+            <div className="skel-line" />
+            <div className="skel-line short" />
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -384,6 +433,10 @@ interface TimelineStep {
   label: string;
   status: 'completed' | 'current' | 'upcoming' | 'skipped';
   detail?: string;
+  /** Secondary line: actor · time. */
+  meta?: string;
+  /** Location line with pin icon. */
+  location?: string;
 }
 
 export function Timeline({ steps }: { steps: TimelineStep[] }) {
@@ -397,7 +450,14 @@ export function Timeline({ steps }: { steps: TimelineStep[] }) {
           </div>
           <div className="tl-body">
             <div className="tl-label">{step.label}</div>
+            {step.location && (
+              <div className="tl-location">
+                <Icon name="pin" size={12} />
+                {step.location}
+              </div>
+            )}
             {step.detail && <div className="tl-detail">{step.detail}</div>}
+            {step.meta && <div className="tl-meta">{step.meta}</div>}
           </div>
         </div>
       ))}

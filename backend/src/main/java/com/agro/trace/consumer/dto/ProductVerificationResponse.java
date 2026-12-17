@@ -22,5 +22,21 @@ public record ProductVerificationResponse(
          */
         String blockchainStatus,
         /** Transaction hash of the anchor, when there is one. */
-        String blockchainTxHash
+        String blockchainTxHash,
+        /** Farmer who grew the origin lot. */
+        String farmName,
+        /** State the farm lot originated from. */
+        String farmState,
+        /** Bundle this item belongs to, when resolved through an item QR. */
+        String bundleId,
+        /** Production batch (manufacturer lot) behind the bundle. */
+        String batchId,
+        /** Every farm origin merged into the batch, as "Farm · State". */
+        java.util.List<String> originPlaces,
+        /** Manufacturing date (production lot date, else lot creation). */
+        Instant manufacturingDate,
+        /** Best-before date derived from the product category shelf life. */
+        Instant expiryDate,
+        /** Share of passed quality tests across the lot's packages (0-100). */
+        Double purityPercent
 ) {}

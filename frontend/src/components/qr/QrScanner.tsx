@@ -1,8 +1,15 @@
 /**
  * Camera QR scanner.
- * Uses html5-qrcode for detection, with a viewfinder to show where to aim.
+ *
+ * Robustness notes (this is the field-critical path):
+ * - unique DOM id per instance, so mounting/unmounting several scanners
+ *   never collides ("qr-reader" was reused globally and broke re-open);
+ * - enumerates cameras and prefers a rear/environment camera, falling back
+ *   to any camera (laptop webcams, permission quirks);
+ * - native BarcodeDetector fast path when available (html5-qrcode uses it),
+ *   20fps and a large scan box so a QR shown on another screen is detected.
  */
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useId, useState } from 'react';
 import { Icon } from '../icons';
 
 interface QrScannerProps {
@@ -12,95 +19,292 @@ interface QrScannerProps {
   onClose?: () => void;
 }
 
+function friendlyError(err: unknown): string {
+  const name = (err as { name?: string })?.name ?? '';
+  const message = (err as { message?: string })?.message ?? String(err ?? '');
+  if (name === 'NotAllowedError' || /permission|denied/i.test(message)) {
+    return 'Camera access was denied. Allow camera permission for this site, then tap Scan QR again.';
+  }
+  if (name === 'NotFoundError' || /no camera|not found/i.test(message)) {
+    return 'No camera found on this device.';
+  }
+  if (name === 'NotReadableError') {
+    return 'The camera is busy in another app. Close it and try again.';
+  }
+  return message || 'Camera access failed. Check permissions and try again.';
+}
+
 export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) {
-  const scannerRef = useRef<any>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const scanningRef = useRef(false);
+  const scannerRef = useRef<{ stop: () => Promise<void>; clear: () => void } | null>(null);
+  const firedRef = useRef(false);
+  // Latest callbacks via refs: the camera effect must not restart when the
+  // parent re-renders, but a decode must always invoke the freshest handler
+  // (which closes over current GPS/expected values).
+  const onScanRef = useRef(onScan);
+  const onErrorRef = useRef(onError);
+  onScanRef.current = onScan;
+  onErrorRef.current = onError;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchUsable, setTorchUsable] = useState(true);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileBusy, setFileBusy] = useState(false);
+  const rawId = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const elementId = `qr-reader-${rawId}`;
+  const fileElementId = `qr-file-${rawId}`;
+
+  /**
+   * Decode a QR from a screenshot / photo file.
+   *
+   * The camera can only see what is physically in front of it - showing a
+   * QR on the same screen you are scanning with can never work. This path
+   * decodes the image directly with the same ZXing engine, so it always
+   * succeeds when the QR is legible, and the camera keeps running for the
+   * next attempt.
+   */
+  const handleFile = useCallback(async (file: File) => {
+    setFileError(null);
+    setFileBusy(true);
+    try {
+      const { Html5Qrcode } = await import('html5-qrcode');
+      const decoder = new Html5Qrcode(fileElementId, { verbose: false });
+      const text = await decoder.scanFile(file, false);
+      try {
+        decoder.clear();
+      } catch {
+        /* ignore */
+      }
+      onScanRef.current(text);
+    } catch {
+      setFileError('No QR code found in that image. Try a clearer screenshot or photo.');
+    } finally {
+      setFileBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [fileElementId]);
 
   const stopScanner = useCallback(async () => {
-    if (scannerRef.current) {
-      try {
-        await scannerRef.current.stop();
-        scannerRef.current.clear();
-      } catch {
-        /* scanner already stopped */
-      }
-      scannerRef.current = null;
-      scanningRef.current = false;
+    const scanner = scannerRef.current;
+    if (!scanner) return;
+    scannerRef.current = null;
+    try {
+      await scanner.stop();
+    } catch {
+      /* already stopped */
+    }
+    try {
+      scanner.clear();
+    } catch {
+      /* ignore */
     }
   }, []);
 
+  const toggleTorch = useCallback(async () => {
+    const video = wrapRef.current?.querySelector<HTMLVideoElement>('video');
+    const track = video?.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks()[0] : undefined;
+    if (!track) {
+      setTorchUsable(false);
+      return;
+    }
+    try {
+      const next = !torchOn;
+      await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] });
+      setTorchOn(next);
+    } catch {
+      setTorchUsable(false);
+    }
+  }, [torchOn]);
+
   useEffect(() => {
     if (!active) {
-      stopScanner();
+      void stopScanner();
       return;
     }
 
     let cancelled = false;
+    firedRef.current = false;
+    setTorchOn(false);
+    setTorchUsable(true);
 
     const startScanner = async () => {
+      const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const stopQuietly = async (s: { stop: () => Promise<void>; clear: () => void }) => {
+        try {
+          await s.stop();
+        } catch {
+          /* already stopped */
+        }
+        try {
+          s.clear();
+        } catch {
+          /* ignore */
+        }
+      };
+
       try {
-        // Dynamic import keeps the camera bundle out of the initial payload
         const { Html5Qrcode } = await import('html5-qrcode');
-        if (cancelled || !containerRef.current) return;
+        if (cancelled) return;
 
-        const scanner = new Html5Qrcode('qr-reader');
-        scannerRef.current = scanner;
+        // 1) Permission pre-warm: without it, enumerateDevices hides labels
+        //    (and most deviceIds), which used to leave us blind. The stream
+        //    is stopped immediately; start() below re-acquires the camera.
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false,
+          });
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          /* the candidates below will surface the real error */
+        }
+        if (cancelled) return;
+        await delay(150);
+        if (cancelled) return;
 
-        // Try the rear camera first, then fall back to any camera
-        // so laptop webcams work too.
-        let started = false;
-        const configs = [{ facingMode: 'environment' }, { facingMode: 'user' }];
+        // 2) Enumerate now that permission exists.
+        let rearId: string | undefined;
+        let firstId: string | undefined;
+        try {
+          const cameras = await Html5Qrcode.getCameras();
+          rearId = cameras.find((c) => /back|rear|environment/i.test(c.label))?.id;
+          firstId = cameras[0]?.id;
+        } catch {
+          /* fall through to facingMode candidates */
+        }
+        if (cancelled) return;
 
-        for (const cam of configs) {
-          if (started || cancelled) break;
+        const config = {
+          fps: 24,
+          qrbox: (w: number, h: number) => {
+            const side = Math.floor(Math.min(w, h) * 0.75);
+            return { width: side, height: side };
+          },
+          disableFlip: false,
+          // 720p is the sweet spot: ZXing decodes each frame several times
+          // faster than at 2K, so far more frames are actually examined per
+          // second (detection is decode-throughput-bound, not resolution-
+          // bound). Ideal-only so weak cameras still start.
+          videoConstraints: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          } as MediaTrackConstraints,
+        };
+
+        const onDecode = (decodedText: string) => {
+          if (firedRef.current) return;
+          firedRef.current = true;
           try {
-            await scanner.start(
-              cam,
-              {
-                fps: 10,
-                qrbox: { width: 250, height: 250 },
-                aspectRatio: 1,
-              },
-              (decodedText: string) => {
-                if (!scanningRef.current) {
-                  scanningRef.current = true;
-                  onScan(decodedText);
-                }
-              },
-              () => {
-                /* frame without a QR — keep scanning */
-              },
-            );
-            started = true;
+            const result = onScanRef.current(decodedText) as unknown;
+            // Re-arm once the handler settles (+400ms guard): on success the
+            // parent unmounts us anyway; on mismatch the same camera session
+            // keeps scanning instead of dying until reopened.
+            Promise.resolve(result)
+              .catch(() => undefined)
+              .finally(() => {
+                window.setTimeout(() => {
+                  firedRef.current = false;
+                }, 400);
+              });
           } catch {
-            // try the next camera configuration
+            firedRef.current = false;
           }
+        };
+
+        // 3) Try cameras in order of preference. Each candidate gets a FRESH
+        //    scanner instance: html5-qrcode cannot restart an instance whose
+        //    start() failed, and reusing one poisoned every fallback.
+        const candidates: Array<string | MediaTrackConstraints> = [];
+        if (rearId) candidates.push(rearId);
+        candidates.push({ facingMode: { exact: 'environment' } });
+        if (firstId && firstId !== rearId) candidates.push(firstId);
+        candidates.push({ facingMode: 'environment' });
+        candidates.push({ facingMode: 'user' });
+        candidates.push(true as unknown as MediaTrackConstraints);
+
+        const seen = new Set<string>();
+        let lastError: unknown = null;
+        let started = false;
+
+        for (const candidate of candidates) {
+          if (cancelled) return;
+          const dupeKey = typeof candidate === 'string' ? candidate : JSON.stringify(candidate);
+          if (seen.has(dupeKey)) continue;
+          seen.add(dupeKey);
+
+          const scanner = new Html5Qrcode(elementId, {
+            verbose: false,
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+          });
+          scannerRef.current = scanner;
+
+          try {
+            await scanner.start(candidate as never, config, onDecode, () => {});
+          } catch (err) {
+            lastError = err;
+            await stopQuietly(scanner);
+            if (scannerRef.current === scanner) scannerRef.current = null;
+            if (cancelled) return;
+            await delay(250); // let the device release before the next try
+            continue;
+          }
+
+          if (cancelled) {
+            await stopQuietly(scanner);
+            if (scannerRef.current === scanner) scannerRef.current = null;
+            return;
+          }
+          started = true;
+
+          // 4) Autofocus/exposure as a post-start best effort only — putting
+          //    them in the initial constraints made start() fail outright on
+          //    cameras that reject them.
+          try {
+            const video = wrapRef.current?.querySelector<HTMLVideoElement>('video');
+            const track =
+              video?.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks()[0] : undefined;
+            if (track) {
+              void track
+                .applyConstraints({
+                  advanced: [
+                    { focusMode: 'continuous' } as MediaTrackConstraintSet,
+                    { exposureMode: 'continuous' } as MediaTrackConstraintSet,
+                  ],
+                })
+                .catch(() => undefined);
+            }
+          } catch {
+            /* best effort */
+          }
+          break;
         }
 
         if (!started && !cancelled) {
-          throw new Error('No camera found. Allow camera access to scan the QR code.');
+          throw lastError ?? new Error('No camera found.');
         }
-      } catch (err: any) {
-        if (!cancelled) {
-          onError?.(err?.message || 'Camera access failed. Check permissions.');
-        }
+      } catch (err) {
+        if (!cancelled) onErrorRef.current?.(friendlyError(err));
       }
     };
 
-    startScanner();
+    void startScanner();
 
     return () => {
       cancelled = true;
-      stopScanner();
+      void stopScanner();
     };
-  }, [active, onScan, onError, stopScanner]);
+    // Callbacks are read through refs (onScanRef/onErrorRef); re-running this
+    // effect on callback identity would restart the camera mid-scan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, elementId, stopScanner]);
 
   if (!active) return null;
 
   return (
-    <div className="qr-wrap">
-      <div id="qr-reader" ref={containerRef} className="qr-viewport" />
+    <>
+    <div className="qr-wrap" ref={wrapRef}>
+      <div id={elementId} className="qr-viewport" />
 
       <div className="qr-corners" aria-hidden="true">
         <span />
@@ -115,11 +319,64 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
         Hold the QR code inside the frame
       </div>
 
+      {torchUsable && (
+        <button
+          type="button"
+          className="qr-close"
+          style={{ right: 52 }}
+          onClick={() => void toggleTorch()}
+          aria-label={torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}
+          title={torchOn ? 'Flashlight on — tap to turn off' : 'Low light? Tap for flashlight'}
+        >
+          <Icon name="bulb" size={16} />
+        </button>
+      )}
+
       {onClose && (
-        <button type="button" className="qr-close" onClick={async () => { await stopScanner(); onClose(); }} aria-label="Close scanner">
+        <button
+          type="button"
+          className="qr-close"
+          onClick={async () => {
+            await stopScanner();
+            onClose();
+          }}
+          aria-label="Close scanner"
+        >
           <Icon name="x" size={16} />
         </button>
       )}
     </div>
+
+      {/* Fallback: decode a screenshot / photo of the QR. Works even when
+          the code is on this same screen and the camera cannot see it. */}
+      <div className="qr-file-row">
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={fileBusy}
+        >
+          <Icon name="scan" size={14} />
+          {fileBusy ? 'Reading image…' : 'Scan from screenshot'}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleFile(file);
+          }}
+        />
+        <div id={fileElementId} style={{ display: 'none' }} />
+      </div>
+      {fileError && (
+        <div className="note note-danger" style={{ marginTop: 8, marginBottom: 0 }}>
+          <Icon name="alert" size={15} />
+          <div>{fileError}</div>
+        </div>
+      )}
+    </>
   );
 }

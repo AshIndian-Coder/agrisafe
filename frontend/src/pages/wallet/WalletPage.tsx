@@ -1,10 +1,9 @@
 /**
- * Polygon wallet linking.
+ * Wallet address linking.
  *
- * A participant publishes the public address of their Polygon wallet. That
- * address becomes the on-chain counterparty for every custody event they are
- * part of, so the chain record names a real participant instead of the
- * relayer that wrote the transaction.
+ * A participant publishes the public address of their wallet. That address is
+ * stored with the account so every transfer record can name a real
+ * participant instead of an anonymous relayer.
  *
  * Private keys are never requested, never sent, and never stored.
  */
@@ -89,7 +88,7 @@ export function WalletPage() {
       const data = await api.delete<WalletState>('/users/wallet');
       setState(data);
       setAddress('');
-      setNotice('Wallet removed. Events will use the relayer address.');
+      setNotice('Wallet removed. Your transfers will use your account name.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not remove the wallet');
     } finally {
@@ -101,7 +100,7 @@ export function WalletPage() {
     <div className="stack">
       <PageHeader
         title="Wallet"
-        subtitle="Link a public Polygon address to name your account in on-chain records."
+        subtitle="Link a public wallet address to name your account in custody records."
       />
 
       {error && <ErrorBanner message={error} onRetry={load} />}
@@ -112,29 +111,29 @@ export function WalletPage() {
         <>
           <Card className="card-pad">
             <div className="card-title">
-              <Icon name="blocks" size={16} /> Chain identity
+              <Icon name="blocks" size={16} /> Account identity
             </div>
 
             {state && (
               <div className="stack" style={{ gap: 2 }}>
-                <DataRow label="Network" value={state.network} />
+                {state.blockchainEnabled && (
+                  <>
+                    <DataRow label="Network" value={state.network} />
+                    <DataRow
+                      label="Anchoring"
+                      value={
+                        <span className="pill pill-ok">Active</span>
+                      }
+                    />
+                  </>
+                )}
                 <DataRow
-                  label="Anchoring"
-                  value={
-                    state.blockchainEnabled ? (
-                      <span className="pill pill-ok">Active</span>
-                    ) : (
-                      <span className="pill">Off</span>
-                    )
-                  }
-                />
-                <DataRow
-                  label="Counterparty"
+                  label="Identified by"
                   value={
                     linked ? (
-                      <span className="pill pill-ok">Your wallet</span>
+                      <span className="pill pill-ok">Your wallet address</span>
                     ) : (
-                      <span className="pill pill-warn">Relayer fallback</span>
+                      <span className="pill pill-warn">Your account name</span>
                     )
                   }
                 />
@@ -183,7 +182,7 @@ export function WalletPage() {
                 {linked ? 'Update address' : 'Link wallet'}
               </Button>
               {linked && (
-                <Button variant="ghost" onClick={handleUnlink} loading={saving} icon="logout">
+                <Button variant="ghost-danger" onClick={handleUnlink} loading={saving} icon="logout">
                   Remove
                 </Button>
               )}

@@ -119,6 +119,11 @@ app:
     # matters when the frontend is hosted on a different origin.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
 
+  admin:
+    # The admin console account, created once on boot when both are set.
+    email: ${ADMIN_EMAIL:}
+    pin: ${ADMIN_PIN:}
+
   security:
     pin-hash-type: ARGON2ID
     pin-attempt-limit: 5

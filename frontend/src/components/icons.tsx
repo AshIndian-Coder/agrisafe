@@ -35,7 +35,8 @@ export type IconName =
   | 'pin'
   | 'link'
   | 'blocks'
-  | 'refresh';
+  | 'refresh'
+  | 'bulb';
 
 const PATHS: Record<IconName, string[]> = {
   dashboard: ['M4 4h7v7H4z', 'M13 4h7v4h-7z', 'M13 10h7v10h-7z', 'M4 13h7v7H4z'],
@@ -59,8 +60,8 @@ const PATHS: Record<IconName, string[]> = {
   alert: ['M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', 'M12 9v4.5', 'M12 17h.01'],
   info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 16v-4.5', 'M12 8h.01'],
   leaf: ['M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10Z', 'M2 21c0-3 1.9-5.4 5.1-6C9.5 14.5 12 13 13 12'],
-  arrowLeft: ['M19 12H5', 'M12 19l-7-7 7-7'],
-  arrowRight: ['M5 12h14', 'M12 5l7 7-7 7'],
+  arrowLeft: ['M15 18l-6-6 6-6'],
+  arrowRight: ['M9 6l6 6-6 6'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21c0-4 3.6-6 8-6s8 2 8 6'],
   shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'],
   lock: ['M5 11h14v10H5z', 'M8 11V7a4 4 0 0 1 8 0v4'],
@@ -69,6 +70,7 @@ const PATHS: Record<IconName, string[]> = {
   link: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'],
   blocks: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   refresh: ['M20 11a8 8 0 1 0-2.3 6.3', 'M20 5v6h-6'],
+  bulb: ['M9 18h6', 'M10 22h4', 'M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z'],
 };
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {

@@ -37,12 +37,6 @@ public class QrCredential extends BaseEntity {
     @Column(name = "stage", length = 32)
     private String stage;
 
-    @Column(name = "dynamic_secret", length = 512)
-    private String dynamicSecret;
-
-    @Column(name = "secret_rotated_at")
-    private Instant secretRotatedAt;
-
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
     private QrStatus status = QrStatus.ACTIVE;
@@ -64,6 +58,25 @@ public class QrCredential extends BaseEntity {
 
     @Column(name = "consumed_longitude", precision = 10, scale = 7)
     private BigDecimal consumedLongitude;
+
+    /**
+     * Scan life of the current stage (null = unlimited). The printed QR never
+     * changes; each stage gets a fresh allowance and role set.
+     */
+    @Column(name = "scan_life")
+    private Integer scanLife;
+
+    /** Legitimate scans spent in the current stage. */
+    @Column(name = "scan_count", nullable = false)
+    private int scanCount = 0;
+
+    /** Comma-separated roles that may spend the scan life. */
+    @Column(name = "allowed_scanner_roles", length = 255)
+    private String allowedScannerRoles;
+
+    /** Comma-separated roles that may scan without spending it (carriers). */
+    @Column(name = "free_scanner_roles", length = 255)
+    private String freeScannerRoles;
 
     @Column(name = "previous_qr_id", length = 64)
     private String previousQrId;

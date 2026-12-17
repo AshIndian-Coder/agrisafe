@@ -34,6 +34,7 @@ interface AuthState {
   login: (email: string, pin: string) => Promise<void>;
   logout: () => void;
   setFromResponse: (res: AuthResponse) => void;
+  updateUserName: (name: string) => void;
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -77,6 +78,8 @@ export const useAuthStore = create<AuthState>()(
           signedIn: false,
         });
       },
+
+      updateUserName: (name: string) => set({ userName: name }),
 
       setFromResponse: (res: AuthResponse) => {
         set({

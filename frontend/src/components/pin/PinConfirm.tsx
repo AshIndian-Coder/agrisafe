@@ -7,6 +7,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { api, ApiError } from '../../core/api';
 import { Icon } from '../icons';
+import { Portal } from '../common/Portal';
 
 interface PinConfirmProps {
   open: boolean;
@@ -123,6 +124,7 @@ export function PinConfirm({ open, title, subtitle, onConfirm, onCancel, error, 
   };
 
   return (
+    <Portal>
     <div
       className="modal-backdrop"
       onClick={(e) => {
@@ -182,5 +184,6 @@ export function PinConfirm({ open, title, subtitle, onConfirm, onCancel, error, 
         </div>
       </div>
     </div>
+    </Portal>
   );
 }

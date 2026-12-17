@@ -1,30 +1,39 @@
 /**
  * Agent lot detail.
- * Acceptance requires GPS + PIN: Scan → GPS → Review → PIN → backend → custody recorded.
+ *
+ * The agent never sees this lot's QR — it lives with the farmer. Pickup is
+ * recorded by scanning the farmer's QR here (location checked first),
+ * confirming, and letting the backend verify everything server-side.
  */
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
-import { PageHeader, StatusBadge, DataRow, Timeline, Spinner, ErrorBanner, Button, GpsPill, SectionHeader, Field } from '../../components/common/UI';
+import { PageHeader, StatusBadge, DataRow, Spinner, ErrorBanner, Button, GpsPill, SectionHeader, Note } from '../../components/common/UI';
 import { Reveal } from '../../components/common/anim';
-import { PinConfirm } from '../../components/pin/PinConfirm';
-import { RotatingQr } from '../../components/qr/RotatingQr';
-import { traceDetail, traceLabel } from '../../core/format';
+import { Icon } from '../../components/icons';
+import { ScanQrButton, type ScanVerification } from '../../components/qr/ScanQrFlow';
+import { QrCard } from '../../components/qr/RotatingQr';
+import { IssuedOtpCard } from '../../components/qr/TransferOtp';
+import { TraceTimeline } from '../../components/trace/TraceTimeline';
 import { useGps } from '../../hooks/useGps';
+import { usePlaceName } from '../../hooks/usePlaceName';
 import type { Lot, TraceEvent } from '../../types';
 
 export function AgentLotDetailPage() {
   const navigate = useNavigate();
   const { lotId } = useParams<{ lotId: string }>();
   const gps = useGps();
+  const placeName = usePlaceName(gps.latitude, gps.longitude);
   const [lot, setLot] = useState<Lot | null>(null);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showPin, setShowPin] = useState(false);
+  const [verified, setVerified] = useState<ScanVerification | null>(null);
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState<string | null>(null);
-  const [rotatingCode, setRotatingCode] = useState('');
+  const [issuedOtp, setIssuedOtp] = useState<{ otp: string; expiresAt: string; tripId?: number } | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejecting, setRejecting] = useState(false);
 
   useEffect(() => {
     if (!lotId) return;
@@ -41,38 +50,59 @@ export function AgentLotDetailPage() {
       .finally(() => setLoading(false));
   }, [lotId]);
 
-  const gpsReady = gps.status === 'ready' && gps.latitude != null && gps.longitude != null;
-
-  const handleAccept = () => {
-    if (!gpsReady) {
-      gps.request();
-      setAcceptError('Location is required to accept a lot. Turn on location access and try again.');
-      return;
-    }
-    setAcceptError(null);
-    setShowPin(true);
-  };
-
-  const handlePinConfirm = async () => {
-    if (!lotId) return;
+  const handleConfirmPickup = async () => {
+    if (!lotId || !verified || gps.latitude == null || gps.longitude == null) return;
     setAccepting(true);
     setAcceptError(null);
     try {
       await api.post(`/agents/lots/${lotId}/accept`, {
         query: {
-          latitude: String(gps.latitude as number),
-          longitude: String(gps.longitude as number),
-          ...(lot?.qrId ? { qrId: lot.qrId } : {}),
-          ...(rotatingCode.trim() ? { rotatingCode: rotatingCode.trim().toUpperCase() } : {}),
+          latitude: String(gps.latitude),
+          longitude: String(gps.longitude),
+          qrId: verified.qrId,
+
+          ...(placeName ? { locationName: placeName } : {}),
         },
       });
-      setShowPin(false);
-      navigate('/agent');
+      // Stay on the page: the newly generated QR for this lot is shown below
+      // so the agent can carry it to the nodal centre.
+      const [l, t] = await Promise.all([
+        api.get<Lot>(`/lots/${lotId}`),
+        api.get<TraceEvent[]>(`/lots/${lotId}/trace`).catch(() => []),
+      ]);
+      setLot(l);
+      setTrace(t || []);
+      setVerified(null);
     } catch (err) {
-      setShowPin(false);
       setAcceptError(err instanceof ApiError ? err.message : 'Accept failed');
     } finally {
       setAccepting(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!lotId || gps.latitude == null || gps.longitude == null) return;
+    setRejecting(true);
+    setAcceptError(null);
+    try {
+      await api.post(`/agents/lots/${lotId}/reject`, {
+        query: {
+          latitude: String(gps.latitude),
+          longitude: String(gps.longitude),
+          ...(rejectReason.trim() ? { reason: rejectReason.trim() } : {}),
+          ...(placeName ? { locationName: placeName } : {}),
+        },
+      });
+      const [l, t] = await Promise.all([
+        api.get<Lot>(`/lots/${lotId}`),
+        api.get<TraceEvent[]>(`/lots/${lotId}/trace`).catch(() => []),
+      ]);
+      setLot(l);
+      setTrace(t || []);
+    } catch (err) {
+      setAcceptError(err instanceof ApiError ? err.message : 'Reject failed');
+    } finally {
+      setRejecting(false);
     }
   };
 
@@ -86,12 +116,6 @@ export function AgentLotDetailPage() {
     );
   if (!lot) return null;
 
-  const steps = trace.map((t) => ({
-    label: traceLabel(t),
-    status: 'completed' as const,
-    detail: traceDetail(t),
-  }));
-
   const canAccept = lot.status === 'CREATED' || lot.status === 'ACCEPTED';
 
   return (
@@ -101,7 +125,7 @@ export function AgentLotDetailPage() {
       <Reveal>
         <div className="card card-pad" style={{ marginBottom: 14 }}>
           <div className="flex-between" style={{ marginBottom: 10 }}>
-            <span className="mono" style={{ fontSize: 18, fontWeight: 700, color: '#122b21' }}>
+            <span className="mono" style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-ink)' }}>
               {lot.lotId}
             </span>
             <StatusBadge status={lot.status} />
@@ -110,85 +134,133 @@ export function AgentLotDetailPage() {
             <DataRow label="Quantity" value={`${lot.quantity} ${lot.unit || 'units'}`} />
             <DataRow label="Created" value={lot.createdAt ? new Date(lot.createdAt).toLocaleString('en-IN') : '—'} />
             {lot.originAddress && <DataRow label="Origin" value={lot.originAddress} />}
-            {lot.qrId && <DataRow label="QR credential" value={lot.qrId} mono />}
           </div>
         </div>
       </Reveal>
 
-      {lot.qrId && (
+      <GpsPill status={gps.status} accuracy={gps.accuracy} error={gps.error} />
+
+      {lot.status === 'ACCEPTED' && lot.qrId && (
         <Reveal delay={50}>
           <div className="card card-pad" style={{ marginBottom: 14 }}>
-            <RotatingQr
+            <QrCard
               qrId={lot.qrId}
-              title="Lot QR · rotating code"
-              hint="The printed QR never changes. The code below it rotates every 2 seconds and is checked on handover."
+              title="Your QR — show at the nodal centre"
+              hint="This new QR was generated when you accepted the lot. The nodal centre scans it to take the lot in — one unified load OTP covers your whole vehicle, not one OTP per lot."
             />
+            <div style={{ textAlign: 'center', marginTop: 10 }}>
+              {issuedOtp ? (
+                IssuedOtpCard(issuedOtp.otp, issuedOtp.expiresAt)
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon="lock"
+                  onClick={async () => {
+                    try {
+                      const res = await api.post<{ otp: string; expiresAt: string; tripId: number }>('/agents/trips/current/issue-otp');
+                      setIssuedOtp(res);
+                    } catch {
+                      setAcceptError('Could not issue the load OTP. Try again.');
+                    }
+                  }}
+                >
+                  Issue unified load OTP for nodal centre
+                </Button>
+              )}
+            </div>
           </div>
         </Reveal>
       )}
 
-      <GpsPill status={gps.status} accuracy={gps.accuracy} error={gps.error} />
-
-      {!gpsReady && (
-        <div className="note note-warn">
-          <div>
-            Location is required to accept a lot. Turn on location access, then retry.
-            <div style={{ marginTop: 8 }}>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={gps.request}>
-                Enable location
-              </button>
-            </div>
-          </div>
+      {acceptError && <ErrorBanner message={acceptError} />}
+      {lot.status === 'QUARANTINED' && (
+        <div className="note note-danger">
+          <Icon name="alert" size={16} />
+          <div>This lot is quarantined and cannot be collected.</div>
         </div>
       )}
-
-      {acceptError && <ErrorBanner message={acceptError} />}
 
       {canAccept && (
         <Reveal delay={80}>
           <div className="card card-pad" style={{ marginBottom: 14 }}>
-            <Field
-              label="Handover code"
-              hint="The 6-character code shown under the seller's QR. It rotates every 2 seconds."
-            >
-              <input
-                className="input input-mono"
-                value={rotatingCode}
-                onChange={(e) => setRotatingCode(e.target.value.toUpperCase().slice(0, 6))}
-                placeholder="ABC123"
-                maxLength={6}
-                autoComplete="off"
-                spellCheck={false}
-                style={{ letterSpacing: '0.3em', fontWeight: 700 }}
-              />
-            </Field>
-          </div>
-          <div style={{ marginBottom: 16 }}>
-            <Button onClick={handleAccept} disabled={accepting} fullWidth size="lg" icon="check">
-              Accept lot · PIN
-            </Button>
+            <SectionHeader title="Record pickup" />
+            {!verified ? (
+              <>
+                <div className="hint" style={{ marginBottom: 12 }}>
+                  Scan the QR on the farmer's screen. Location must be on — you'll be
+                  asked to switch it on first if it isn't.
+                </div>
+                <ScanQrButton
+                  gps={gps}
+                  expectedQrId={lot.qrId}
+                  expectedLabel={`lot ${lot.lotId}`}
+                  label="Scan farmer's QR"
+                  fullWidth
+                  size="lg"
+                  onVerified={setVerified}
+                />
+              </>
+            ) : (
+              <>
+                <Note tone="ok">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Icon name="check" size={15} />
+                    QR verified for {lot.lotId}. Confirm pickup to record custody at your
+                    current location.
+                  </span>
+                </Note>
+                <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+                  <Button variant="secondary" onClick={() => setVerified(null)} disabled={accepting}>
+                    Rescan
+                  </Button>
+                  <Button onClick={() => void handleConfirmPickup()} loading={accepting} fullWidth size="lg" icon="check">
+                    Confirm pickup
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </Reveal>
       )}
 
-      {steps.length > 0 && (
-        <Reveal delay={140}>
-          <div className="card card-pad">
-            <SectionHeader title="Traceability" />
-            <Timeline steps={steps} />
+      {lot.status === 'CREATED' && (
+        <Reveal delay={90}>
+          <div className="card card-pad" style={{ marginBottom: 14 }}>
+            <SectionHeader title="Reject this lot" />
+            <div className="hint" style={{ marginBottom: 10 }}>
+              If you cannot collect this lot (quality, access, capacity), reject it here.
+              The rejection is recorded with your name, time and location, and appears in
+              the rejected section of your load report at the nodal centre.
+            </div>
+            <input
+              className="input"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Reason (optional) — e.g. poor quality, farm unreachable"
+              aria-label="Rejection reason"
+            />
+            <div style={{ marginTop: 10 }}>
+              <Button
+                variant="ghost-danger"
+                icon="xCircle"
+                onClick={() => void handleReject()}
+                loading={rejecting}
+                disabled={gps.latitude == null || gps.longitude == null}
+              >
+                Reject lot
+              </Button>
+            </div>
           </div>
         </Reveal>
       )}
 
-      <PinConfirm
-        open={showPin}
-        title="Accept lot"
-        subtitle={`Accept lot ${lotId}. Your 6-digit PIN is verified by the backend; location is recorded when available.`}
-        onConfirm={handlePinConfirm}
-        onCancel={() => setShowPin(false)}
-        loading={accepting}
-        error={acceptError}
-      />
+      <Reveal delay={140}>
+        <div className="card card-pad">
+          <SectionHeader title="Traceability" />
+          <TraceTimeline events={trace} fallbackLocation={lot.originAddress} />
+        </div>
+      </Reveal>
     </div>
   );
 }

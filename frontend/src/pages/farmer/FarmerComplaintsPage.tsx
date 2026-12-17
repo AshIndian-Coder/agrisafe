@@ -93,14 +93,14 @@ export function FarmerComplaintsPage() {
                 <div className="card card-pad">
                   <div className="flex-between">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                      <span style={{ color: '#c98a2b' }}>
+                      <span style={{ color: 'var(--color-gold)' }}>
                         <Icon name="chat" size={16} />
                       </span>
                       <strong style={{ fontSize: 14 }}>{c.category || 'Complaint'}</strong>
                     </div>
                     <span className={`badge b-${c.status === 'RESOLVED' ? 'success' : 'warning'}`}>{c.status}</span>
                   </div>
-                  <p style={{ marginTop: 8, fontSize: 13.5, color: '#6c7568' }}>{c.description}</p>
+                  <p style={{ marginTop: 8, fontSize: 13.5, color: 'var(--color-muted)' }}>{c.description}</p>
                   {c.resolution && (
                     <div className="note note-ok" style={{ marginTop: 10, marginBottom: 0 }}>
                       <Icon name="checkCircle" size={15} />

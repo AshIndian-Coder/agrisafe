@@ -51,4 +51,13 @@ public interface LotRepository extends JpaRepository<Lot, Long> {
     Page<Lot> findCollectionDeskLots(@Param("agentUuid") String agentUuid,
                                      @Param("openStatus") LotStatus openStatus,
                                      Pageable pageable);
+
+    List<Lot> findByAssignedCenterIdAndStatus(String assignedCenterId, LotStatus status);
+    List<Lot> findByAssignedAgentUuidAndStatus(String assignedAgentUuid, LotStatus status);
+
+    /** Every lot that travelled in one collecting-agent load. */
+    List<Lot> findByTripIdOrderByAcceptedAtAsc(Long tripId);
+
+    /** Lots an agent rejected at pickup (load report, rejected section). */
+    List<Lot> findByRejectedByOrderByRejectedAtAsc(String rejectedBy);
 }

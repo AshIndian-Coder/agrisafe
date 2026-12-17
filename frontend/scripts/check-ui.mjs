@@ -24,7 +24,7 @@ function walk(dir) {
 }
 
 const files = walk(srcDir);
-const css = readFileSync(join(srcDir, 'index.css'), 'utf8');
+const css = [readFileSync(join(srcDir, 'index.css'), 'utf8'), readFileSync(join(srcDir, 'motion.css'), 'utf8')].join('\n');
 
 const cssClasses = new Set();
 for (const match of css.matchAll(/\.([a-zA-Z][\w-]*)/g)) cssClasses.add(match[1]);

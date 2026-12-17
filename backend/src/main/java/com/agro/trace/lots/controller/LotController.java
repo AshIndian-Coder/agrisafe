@@ -26,17 +26,51 @@ public class LotController {
     }
 
     @PostMapping("/{lotId}/accept")
-    public ResponseEntity<ApiResponse<LotResponse>> acceptLot(
-            @PathVariable String lotId,
+    public ResponseEntity<ApiResponse<LotResponse>> acceptLot(            @PathVariable String lotId,
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
-            @RequestParam(required = false) String rotatingCode,
+            @RequestParam(required = false) String locationName,
             Authentication authentication) {
         var response = lotService.acceptLot(lotId, authentication.getName(),
                 latitude != null ? BigDecimal.valueOf(latitude) : null,
                 longitude != null ? BigDecimal.valueOf(longitude) : null,
-                qrId, rotatingCode);
+                qrId, locationName);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    /** Lots waiting at nodal centres (accepted by agents + already here). */
+    @GetMapping("/nodal-incoming")
+    public ResponseEntity<ApiResponse<java.util.List<LotResponse>>> getNodalIncoming(
+            Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success(
+                lotService.getNodalIncoming(authentication.getName())));
+    }
+
+    /** Nodal centre scans the collecting agent's QR and takes the lot in. */
+    @PostMapping("/{lotId}/receive-at-nodal")
+    public ResponseEntity<ApiResponse<LotResponse>> receiveAtNodal(
+            @PathVariable String lotId,
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
+            @RequestParam(required = false) String qrId,
+            @RequestParam(required = false) String locationName,
+            Authentication authentication) {
+        var response = lotService.receiveAtNodal(lotId, authentication.getName(),
+                qrId,
+                latitude != null ? BigDecimal.valueOf(latitude) : null,
+                longitude != null ? BigDecimal.valueOf(longitude) : null,
+                locationName);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    /** Nodal centre sets where this lot is headed (destination manufacturer plant). */
+    @PostMapping("/{lotId}/destination")
+    public ResponseEntity<ApiResponse<LotResponse>> setDestination(
+            @PathVariable String lotId,
+            @RequestParam String manufacturerUuid,
+            Authentication authentication) {
+        var response = lotService.setDestination(lotId, manufacturerUuid, authentication.getName());
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

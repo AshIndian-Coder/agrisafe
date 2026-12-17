@@ -43,18 +43,21 @@ public class BlockchainAnchorService {
     private final BlockchainProperties properties;
     private final TraceEventService traceEventService;
     private final ObjectMapper objectMapper;
+    private final com.agro.trace.admin.service.SystemSettingsService systemSettings;
 
     public BlockchainAnchorService(
             BlockchainGateway gateway,
             BlockchainOutboxRepository outboxRepository,
             BlockchainProperties properties,
             TraceEventService traceEventService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            com.agro.trace.admin.service.SystemSettingsService systemSettings) {
         this.gateway = gateway;
         this.outboxRepository = outboxRepository;
         this.properties = properties;
         this.traceEventService = traceEventService;
         this.objectMapper = objectMapper;
+        this.systemSettings = systemSettings;
     }
 
     /**
@@ -77,6 +80,13 @@ public class BlockchainAnchorService {
             String actorUuid,
             Map<String, Object> payload,
             ChainOperation operation) {
+
+        // Admin switch: off means database + email verification only. Nothing
+        // is sent to the gateway and nothing is queued as if it had failed.
+        if (!systemSettings.isBlockchainAnchoringEnabled()) {
+            log.debug("Blockchain anchoring is off; skipping {} for {}", eventType, aggregateId);
+            return null;
+        }
 
         String dataHash = hash(payload);
         String payloadJson = toJson(payload, dataHash);

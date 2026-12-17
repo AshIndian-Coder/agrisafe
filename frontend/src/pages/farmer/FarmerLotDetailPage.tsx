@@ -1,12 +1,14 @@
 /**
- * Farmer lot detail: lot facts, its QR credential and the trace.
+ * Farmer lot detail: lot facts, its QR image (to show the collecting
+ * agent), and the trace with real locations.
  */
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
-import { PageHeader, StatusBadge, DataRow, Timeline, Spinner, ErrorBanner, Note } from '../../components/common/UI';
-import { RotatingQr } from '../../components/qr/RotatingQr';
-import { formatDateTime, formatQuantity, humanize, traceDetail, traceLabel } from '../../core/format';
+import { PageHeader, StatusBadge, DataRow, Spinner, ErrorBanner, Note } from '../../components/common/UI';
+import { QrCard } from '../../components/qr/RotatingQr';
+import { TraceTimeline } from '../../components/trace/TraceTimeline';
+import { formatDateTime, formatQuantity, humanize } from '../../core/format';
 import type { Lot, TraceEvent } from '../../types';
 
 export function FarmerLotDetailPage() {
@@ -42,12 +44,6 @@ export function FarmerLotDetailPage() {
     );
   if (!lot) return null;
 
-  const steps = trace.map((t) => ({
-    label: traceLabel(t),
-    status: 'completed' as const,
-    detail: traceDetail(t),
-  }));
-
   return (
     <div>
       <PageHeader
@@ -66,7 +62,6 @@ export function FarmerLotDetailPage() {
           {lot.estimatedValue ? (
             <DataRow label="Estimated value" value={`₹${lot.estimatedValue.toLocaleString('en-IN')}`} />
           ) : null}
-          {lot.qrId && <DataRow label="QR code" value={lot.qrId} mono />}
           {lot.currentCustodianRole && <DataRow label="Held by" value={humanize(lot.currentCustodianRole)} />}
         </div>
 
@@ -79,23 +74,23 @@ export function FarmerLotDetailPage() {
         )}
       </div>
 
-      {lot.qrId && (
+      {(lot.originQrId || lot.qrId) && (
         <div className="card card-pad" style={{ marginBottom: 14 }}>
-          <RotatingQr
-            qrId={lot.qrId}
-            title="Origin QR · rotating code"
-            hint="Show this to the collection agent. The printed QR stays the same; the code rotates every 2 seconds."
+          <QrCard
+            qrId={(lot.originQrId ?? lot.qrId) as string}
+            title="Origin QR"
+            hint="Show this QR to the collection agent. The printed QR stays the same; the secret behind it rotates at every handover, so an old code can never be reused."
           />
         </div>
       )}
 
-      {steps.length > 0 && (
+      {trace.length > 0 && (
         <div className="card">
           <div className="card-head">
             <h3>Trace</h3>
           </div>
           <div className="card-body">
-            <Timeline steps={steps} />
+            <TraceTimeline events={trace} fallbackLocation={lot.originAddress} />
           </div>
         </div>
       )}

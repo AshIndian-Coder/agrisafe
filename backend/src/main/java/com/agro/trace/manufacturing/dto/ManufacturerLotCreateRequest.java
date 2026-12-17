@@ -13,6 +13,14 @@ public record ManufacturerLotCreateRequest(
         @NotEmpty(message = "At least one input lot/package is required")
         List<String> inputLotIds,
 
+        /**
+         * How much of each input this batch actually consumes, keyed by input
+         * id. A missing entry means the whole input. A partially used package
+         * is split: the unused remainder keeps its own fresh QR and stays at
+         * the plant for a later batch. Raw lots cannot be split this way.
+         */
+        java.util.Map<String, BigDecimal> inputQuantities,
+
         @NotNull(message = "Production quantity is required")
         @Positive(message = "Quantity must be positive")
         BigDecimal productionQuantity,

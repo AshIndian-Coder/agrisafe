@@ -40,6 +40,10 @@ public class TraceEvent extends BaseEntity {
     @Column(name = "actor_uuid", nullable = false, length = 36)
     private String actorUuid;
 
+    /** Display name of the actor, resolved at read time (not persisted). */
+    @jakarta.persistence.Transient
+    private String actorName;
+
     @Column(name = "actor_role", length = 32)
     private String actorRole;
 
@@ -64,6 +68,9 @@ public class TraceEvent extends BaseEntity {
 
     @Column(name = "gps_accuracy")
     private Double gpsAccuracy;
+
+    @Column(name = "location_name", length = 255)
+    private String locationName;
 
     @Column(name = "qr_id", length = 64)
     private String qrId;

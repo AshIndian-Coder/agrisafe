@@ -60,6 +60,42 @@ public class QrIncidentService {
         }
     }
 
+    /**
+     * Someone scanned a QR that is not assigned to them. The government desk
+     * gets the person, the role, the exact location and the time, and the
+     * affected branch is quarantined.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void reportUnauthorizedScan(QrCredential qr, String attemptedBy, String attemptedRole,
+                                       BigDecimal latitude, BigDecimal longitude) {
+        String evidence = String.format(
+                "{\"qrId\":\"%s\",\"objectType\":\"%s\",\"objectId\":\"%s\","
+                        + "\"attemptedBy\":\"%s\",\"attemptedRole\":\"%s\",\"attemptedAt\":\"%s\","
+                        + "\"latitude\":\"%s\",\"longitude\":\"%s\","
+                        + "\"allowedRoles\":\"%s\"}",
+                qr.getQrId(), qr.getObjectType(), qr.getObjectId(),
+                attemptedBy, attemptedRole, Instant.now(), latitude, longitude,
+                qr.getAllowedScannerRoles() != null ? qr.getAllowedScannerRoles() : "");
+
+        flagService.createFlag(
+                "QR_UNAUTHORIZED_SCAN",
+                FlagSeverity.CRITICAL,
+                "QR",
+                qr.getQrId(),
+                attemptedBy,
+                "QR for " + qr.getObjectType() + " " + qr.getObjectId() + " scanned by " + attemptedBy
+                        + " (" + attemptedRole + ") who is not assigned to it. Branch quarantined.",
+                evidence);
+
+        try {
+            chainContainmentService.quarantine(qr.getObjectType(), qr.getObjectId(),
+                    attemptedBy, "Unauthorized QR scan: " + qr.getQrId());
+        } catch (Exception e) {
+            log.warn("Could not quarantine {} {} after unauthorized scan: {}",
+                    qr.getObjectType(), qr.getObjectId(), e.getMessage());
+        }
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void reportInvalidCode(QrCredential qr, String attemptedBy, String attemptedRole,
                                   BigDecimal latitude, BigDecimal longitude) {

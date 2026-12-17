@@ -1,172 +1,167 @@
 /**
  * Quality testing bench.
- * Look up a package, submit a measured result, and see the full test history.
+ *
+ * Packages appear here automatically: once the collecting agent accepts a
+ * lot and the nodal centre splits it and pastes a fresh QR on each package,
+ * that package lands in this queue. Scanning its QR opens the measurement
+ * form — there is no manual package lookup and no separate "new test" step.
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
-import { PageHeader, Button, Spinner, ErrorBanner, Field, SectionHeader, EmptyState } from '../../components/common/UI';
+import { PageHeader, StatusBadge, Spinner, ErrorBanner, EmptyState, GpsPill, Stat } from '../../components/common/UI';
 import { Reveal } from '../../components/common/anim';
-import { PinConfirm } from '../../components/pin/PinConfirm';
 import { Icon } from '../../components/icons';
-import type { TestResultResponse, TestSubmitRequest } from '../../types';
+import { ScanQrButton } from '../../components/qr/ScanQrFlow';
+import { useGps } from '../../hooks/useGps';
+import type { Package, TestResultResponse } from '../../types';
 
 export function TestingDashboard() {
-  const [packageId, setPackageId] = useState('');
-  const [testHistory, setTestHistory] = useState<TestResultResponse[]>([]);
-  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const gps = useGps();
+  const [queue, setQueue] = useState<Package[]>([]);
+  const [completed, setCompleted] = useState<TestResultResponse[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showPin, setShowPin] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
 
-  const [form, setForm] = useState<Omit<TestSubmitRequest, 'packageId'>>({
-    testProfileId: 1,
-    measuredValue: '',
-    unit: '',
-  });
-
-  const set = (key: string, val: string | number) => setForm((f) => ({ ...f, [key]: val }));
-
-  const lookupTests = async () => {
-    if (!packageId.trim()) return;
+  const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<TestResultResponse[]>(`/testing/packages/${packageId.trim()}/results`);
-      setTestHistory(data || []);
+      const [q, c] = await Promise.all([
+        api.get<Package[]>('/testing/queue'),
+        api.get<TestResultResponse[]>('/testing/completed').catch(() => [] as TestResultResponse[]),
+      ]);
+      setQueue(q || []);
+      setCompleted(c || []);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load test history');
+      setError(err instanceof ApiError ? err.message : 'Failed to load the testing queue');
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePinConfirm = async () => {
-    setSubmitting(true);
-    setError(null);
-    try {
-      await api.post('/testing/submit', {
-        body: {
-          packageId: packageId.trim(),
-          testProfileId: form.testProfileId,
-          measuredValue: form.measuredValue,
-          unit: form.unit || undefined,
-        },
-      });
-      setShowPin(false);
-      const data = await api.get<TestResultResponse[]>(`/testing/packages/${packageId.trim()}/results`);
-      setTestHistory(data || []);
-      setForm({ testProfileId: 1, measuredValue: '', unit: '' });
-    } catch (err) {
-      setShowPin(false);
-      setError(err instanceof ApiError ? err.message : 'Test submission failed');
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  useEffect(() => {
+    void load();
+  }, []);
 
   return (
     <div>
-      <PageHeader title="Quality testing" subtitle="Measure a package against its standard and record the result." />
+      <PageHeader
+        title="Testing queue"
+        subtitle="Packages assigned for testing. Scan a package QR to start measuring it."
+      />
 
-      <div className="card card-pad" style={{ marginBottom: 16 }}>
-        <Field label="Package ID" hint="For example PKG-4D92B1">
-          <div style={{ display: 'flex', gap: 10 }}>
-            <input
-              className="input input-mono"
-              value={packageId}
-              onChange={(e) => setPackageId(e.target.value)}
-              placeholder="PKG-XXXXXXXX"
-              onKeyDown={(e) => e.key === 'Enter' && lookupTests()}
-            />
-            <Button onClick={lookupTests} disabled={!packageId.trim() || loading} loading={loading}>
-              Look up
-            </Button>
-          </div>
-        </Field>
+      <div className="stat-grid">
+        <Stat label="Awaiting test" value={queue.length} tone="gold" />
+        <Stat label="Tests completed by you" value={completed.length} tone="success" />
       </div>
 
-      {error && <ErrorBanner message={error} />}
+      <GpsPill status={gps.status} accuracy={gps.accuracy} error={gps.error} />
 
-      {packageId.trim() && (
-        <Reveal>
-          <div className="card card-pad" style={{ marginBottom: 16 }}>
-            <SectionHeader title="Submit a test result" />
-            <Field label="Test profile ID" hint="The standard profile this measurement belongs to.">
-              <input
-                className="input"
-                type="number"
-                value={form.testProfileId}
-                onChange={(e) => set('testProfileId', parseInt(e.target.value) || 1)}
-              />
-            </Field>
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+      {loading && <Spinner text="Loading assigned packages…" />}
 
-            <div className="grid-form">
-              <Field label="Measured value" required>
-                <input
-                  className="input"
-                  value={form.measuredValue}
-                  onChange={(e) => set('measuredValue', e.target.value)}
-                  placeholder="e.g. 3.5"
-                />
-              </Field>
-              <Field label="Unit">
-                <input className="input" value={form.unit} onChange={(e) => set('unit', e.target.value)} placeholder="%, ppm" />
-              </Field>
-            </div>
-
-            <Button onClick={() => setShowPin(true)} disabled={!form.measuredValue} fullWidth size="lg" icon="flask">
-              Submit result · PIN required
-            </Button>
+      {!loading && (
+        <>
+          <div className="section-title" style={{ marginTop: 18 }}>
+            Assigned packages ({queue.length})
           </div>
-        </Reveal>
-      )}
-
-      {loading && <Spinner text="Loading test results…" />}
-
-      {testHistory.length > 0 && (
-        <Reveal delay={80}>
-          <div className="card card-pad">
-            <SectionHeader title={`Test history (${testHistory.length})`} />
+          {queue.length === 0 ? (
+            <EmptyState
+              title="Nothing waiting"
+              description="When a collecting agent accepts a lot and the nodal centre splits it, the new packages appear here automatically."
+              icon="flask"
+            />
+          ) : (
             <div className="stack">
-              {testHistory.map((t, i) => (
-                <div key={t.testRecordId} className="row" style={{ animation: `fadeIn .2s ${Math.min(i, 8) * 30}ms both` }}>
-                  <div className="row-main">
-                    <div className="row-id">{t.testRecordId}</div>
-                    <div className="row-sub">
-                      {t.measuredValue} {t.unit || ''} · source {t.measurementSource}
-                      {t.standardName ? ` · ${t.standardName}` : ''}
+              {queue.map((pkg, i) => (
+                <Reveal key={pkg.packageId} delay={Math.min(i, 8) * 50}>
+                  <div className="row">
+                    <div className="row-main">
+                      <div className="row-id">{pkg.packageId}</div>
+                      <div className="row-sub">
+                        {pkg.quantity} {pkg.unit || 'units'} · from lot {pkg.lotId}
+                        {pkg.testingStatus && pkg.testingStatus !== 'NOT_TESTED'
+                          ? ` · ${pkg.testingStatus.replace(/_/g, ' ').toLowerCase()}`
+                          : ''}
+                      </div>
                     </div>
-                    <div className="row-sub">{t.testedAt ? new Date(t.testedAt).toLocaleString('en-IN') : '—'}</div>
+                    <div className="row-side">
+                      <StatusBadge status={pkg.status} />
+                      {pkg.qrId && (
+                        <ScanQrButton
+                          gps={gps}
+                          expectedQrId={pkg.qrId}
+                          expectedLabel={`package ${pkg.packageId}`}
+                          label="Scan QR"
+                          size="sm"
+                          onVerified={(v) =>
+                            navigate(`/testing/packages/${pkg.packageId}`, {
+                              state: { verification: v },
+                            })
+                          }
+                        />
+                      )}
+                    </div>
                   </div>
-                  <div className="row-side">
-                    <span className={`badge b-${t.result === 'PASS' ? 'success' : t.result === 'FAIL' ? 'danger' : 'warning'}`}>
-                      {t.result}
-                    </span>
-                    {t.anomalyFlag && (
-                      <span style={{ color: '#b3402f' }}>
-                        <Icon name="alert" size={15} />
-                      </span>
-                    )}
-                  </div>
-                </div>
+                </Reveal>
               ))}
             </div>
+          )}
+
+          <div className="section-title" style={{ marginTop: 24 }}>
+            Completed tests ({completed.length})
           </div>
-        </Reveal>
+          {completed.length === 0 ? (
+            <EmptyState
+              title="No tests yet"
+              description="Completed measurements will be listed here with their location on the trace."
+              icon="check"
+            />
+          ) : (
+            <div className="stack">
+              {completed.slice(0, 10).map((t, i) => (
+                <Reveal key={t.testRecordId} delay={Math.min(i, 8) * 40}>
+                  <div className="row">
+                    <div className="row-main">
+                      <div className="row-id">{t.objectId}</div>
+                      <div className="row-sub">
+                        {t.measuredValue} {t.unit || ''}
+                        {t.standardName ? ` · ${t.standardName}` : ''} ·{' '}
+                        {t.testedAt ? new Date(t.testedAt).toLocaleString('en-IN') : ''}
+                      </div>
+                    </div>
+                    <div className="row-side">
+                      <span
+                        className={`badge b-${t.result === 'PASS' ? 'success' : t.result === 'FAIL' ? 'danger' : 'warning'}`}
+                      >
+                        {t.result}
+                      </span>
+                      {t.anomalyFlag && (
+                        <span style={{ color: 'var(--color-danger)' }}>
+                          <Icon name="alert" size={15} />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </Reveal>
+              ))}
+              {completed.length > 10 && (
+                <div className="hint" style={{ textAlign: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => navigate('/testing/history')}
+                  >
+                    View all {completed.length} completed tests
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
-
-      {!loading && testHistory.length === 0 && packageId.trim() && (
-        <EmptyState title="No results yet" description="This package has not been tested. Submit the first measurement above." icon="flask" />
-      )}
-
-      <PinConfirm
-        open={showPin}
-        title="Submit test result"
-        subtitle={`Record a measurement for package ${packageId}. Test results are permanent quality records.`}
-        onConfirm={handlePinConfirm}
-        onCancel={() => setShowPin(false)}
-        loading={submitting}
-      />
     </div>
   );
 }

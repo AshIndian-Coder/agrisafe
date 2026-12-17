@@ -73,16 +73,16 @@ export function useGps(): GpsState {
     // Use watchPosition for continuous updates (works better on laptop)
     // Also do a single getCurrentPosition first for quick result
     navigator.geolocation.getCurrentPosition(handleSuccess, handleError, {
-      enableHighAccuracy: false, // false = WiFi-based on laptop (faster, still ~100m accurate)
-      timeout: 15000,
-      maximumAge: 30000,
+      enableHighAccuracy: true,
+      timeout: 20000,
+      maximumAge: 0,
     });
 
     // Also start watching for better accuracy over time
     watchIdRef.current = navigator.geolocation.watchPosition(handleSuccess, handleError, {
-      enableHighAccuracy: false,
+      enableHighAccuracy: true,
       timeout: 30000,
-      maximumAge: 10000,
+      maximumAge: 5000,
     });
   }, [handleSuccess, handleError]);
 

@@ -48,6 +48,9 @@ class WalletServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private com.agro.trace.admin.service.SystemSettingsService systemSettings;
+
     private WalletService walletService;
 
     @BeforeEach
@@ -55,7 +58,7 @@ class WalletServiceTest {
         BlockchainProperties properties = new BlockchainProperties();
         properties.setTargetNetwork("POLYGON_AMOY_TESTNET");
         properties.setEnabled(false);
-        walletService = new WalletService(userRepository, properties);
+        walletService = new WalletService(userRepository, properties, systemSettings);
     }
 
     private User givenUser(String walletAddress) {

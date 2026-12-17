@@ -1,6 +1,8 @@
 package com.agro.trace.testing.controller;
 
 import com.agro.trace.common.dto.ApiResponse;
+import com.agro.trace.packages.dto.PackageResponse;
+import com.agro.trace.testing.dto.PackageTestContextResponse;
 import com.agro.trace.testing.dto.TestResultResponse;
 import com.agro.trace.testing.dto.TestSubmitRequest;
 import com.agro.trace.testing.service.TestingService;
@@ -32,6 +34,26 @@ public class TestingController {
             @PathVariable String packageId) {
         var response = testingService.getTestHistory(packageId);
         return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    @GetMapping("/queue")
+    public ResponseEntity<ApiResponse<List<PackageResponse>>> getTestingQueue(Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success(
+                testingService.getTestingQueue(authentication.getName())));
+    }
+
+    @GetMapping("/completed")
+    public ResponseEntity<ApiResponse<List<TestResultResponse>>> getCompletedTests(
+            Authentication authentication) {
+        return ResponseEntity.ok(ApiResponse.success(
+                testingService.getCompletedTests(authentication.getName())));
+    }
+
+    @GetMapping("/packages/{packageId}/context")
+    public ResponseEntity<ApiResponse<PackageTestContextResponse>> getPackageTestContext(
+            @PathVariable String packageId) {
+        return ResponseEntity.ok(ApiResponse.success(
+                testingService.getPackageTestContext(packageId)));
     }
 
     @GetMapping("/results/{testRecordId}")

@@ -30,9 +30,11 @@ import { AgentHistoryPage } from './pages/agent/AgentHistoryPage';
 import { NodalDashboard } from './pages/nodal/NodalDashboard';
 import { NodalLotDetailPage } from './pages/nodal/NodalLotDetailPage';
 import { NodalPackagesPage } from './pages/nodal/NodalPackagesPage';
+import { NodalPackedLotsPage } from './pages/nodal/NodalPackedLotsPage';
 
 // Testing
 import { TestingDashboard } from './pages/testing/TestingDashboard';
+import { TestingTestPage } from './pages/testing/TestingTestPage';
 import { TestingHistoryPage } from './pages/testing/TestingHistoryPage';
 
 // Manufacturer
@@ -40,13 +42,16 @@ import { ManufacturerDashboard } from './pages/manufacturer/ManufacturerDashboar
 import { ManufacturerLotsPage } from './pages/manufacturer/ManufacturerLotsPage';
 import { ManufacturerCreateLotPage } from './pages/manufacturer/ManufacturerCreateLotPage';
 import { ManufacturerLotDetailPage } from './pages/manufacturer/ManufacturerLotDetailPage';
+import { ManufacturerPackageReportsPage } from './pages/manufacturer/ManufacturerPackageReportsPage';
 
 // Distributor
 import { DistributorDashboard } from './pages/distributor/DistributorDashboard';
 import { DistributorBundlesPage } from './pages/distributor/DistributorBundlesPage';
+import { DistributorBundleDetailPage } from './pages/distributor/DistributorBundleDetailPage';
 
 // Retailer
 import { RetailerDashboard } from './pages/retailer/RetailerDashboard';
+import { RetailerBundleDetailPage } from './pages/retailer/RetailerBundleDetailPage';
 import { RetailerInventoryPage } from './pages/retailer/RetailerInventoryPage';
 import { RetailerComplaintsPage } from './pages/retailer/RetailerComplaintsPage';
 
@@ -57,12 +62,24 @@ import { GovernmentComplaintsPage } from './pages/government/GovernmentComplaint
 
 // Supplier
 import { SupplierDashboard } from './pages/supplier/SupplierDashboard';
+import { SupplierPackageDetailPage } from './pages/supplier/SupplierPackageDetailPage';
+import { SupplierBundleDetailPage } from './pages/supplier/SupplierBundleDetailPage';
 
 // Consumer (public, no auth)
 import { ConsumerVerifyPage } from './pages/consumer/ConsumerVerifyPage';
+import { CustomerShopPage } from './pages/consumer/CustomerShopPage';
+import { BundleLoadPage } from './pages/loads/BundleLoadPage';
+
+// Admin console
+import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { AdminUsersPage } from './pages/admin/AdminUsersPage';
+import { AdminActivityPage } from './pages/admin/AdminActivityPage';
+import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminCustomerQrPage } from './pages/admin/AdminCustomerQrPage';
 
 // Wallet (any authenticated role)
 import { WalletPage } from './pages/wallet/WalletPage';
+import { SettingsPage } from './pages/settings/SettingsPage';
 
 // ─── Route Guard ───
 
@@ -100,6 +117,7 @@ function HomeRedirect() {
     retailer: '/retailer',
     government: '/government',
     supplier: '/supplier',
+    admin: '/admin',
   };
 
   return <Navigate to={ROLE_HOME[role] || '/login'} replace />;
@@ -129,6 +147,8 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify/:qrToken" element={<ConsumerVerifyPage />} />
         <Route path="/verify" element={<ConsumerVerifyPage />} />
+        <Route path="/shop" element={<CustomerShopPage />} />
+        <Route path="/loads/:loadId" element={<RequireAuth><BundleLoadPage /></RequireAuth>} />
 
         {/* Home redirect */}
         <Route path="/" element={<HomeRedirect />} />
@@ -148,12 +168,14 @@ export default function App() {
 
         {/* Nodal routes */}
         <Route path="/nodal" element={<RequireAuth><NodalDashboard /></RequireAuth>} />
+        <Route path="/nodal/packed" element={<RequireAuth><NodalPackedLotsPage /></RequireAuth>} />
         <Route path="/nodal/packages" element={<RequireAuth><NodalPackagesPage /></RequireAuth>} />
         <Route path="/nodal/lots/:lotId" element={<RequireAuth><NodalLotDetailPage /></RequireAuth>} />
 
         {/* Testing routes */}
         <Route path="/testing" element={<RequireAuth><TestingDashboard /></RequireAuth>} />
-        <Route path="/testing/submit" element={<RequireAuth><TestingDashboard /></RequireAuth>} />
+        <Route path="/testing/submit" element={<Navigate to="/testing" replace />} />
+        <Route path="/testing/packages/:packageId" element={<RequireAuth><TestingTestPage /></RequireAuth>} />
         <Route path="/testing/history" element={<RequireAuth><TestingHistoryPage /></RequireAuth>} />
 
         {/* Manufacturer routes */}
@@ -161,13 +183,16 @@ export default function App() {
         <Route path="/manufacturer/lots" element={<RequireAuth><ManufacturerLotsPage /></RequireAuth>} />
         <Route path="/manufacturer/lots/new" element={<RequireAuth><ManufacturerCreateLotPage /></RequireAuth>} />
         <Route path="/manufacturer/lots/:lotId" element={<RequireAuth><ManufacturerLotDetailPage /></RequireAuth>} />
+        <Route path="/manufacturer/packages/:packageId/reports" element={<RequireAuth><ManufacturerPackageReportsPage /></RequireAuth>} />
 
         {/* Distributor routes */}
         <Route path="/distributor" element={<RequireAuth><DistributorDashboard /></RequireAuth>} />
         <Route path="/distributor/bundles" element={<RequireAuth><DistributorBundlesPage /></RequireAuth>} />
+        <Route path="/distributor/bundles/:bundleId" element={<RequireAuth><DistributorBundleDetailPage /></RequireAuth>} />
 
         {/* Retailer routes */}
         <Route path="/retailer" element={<RequireAuth><RetailerDashboard /></RequireAuth>} />
+        <Route path="/retailer/bundles/:bundleId" element={<RequireAuth><RetailerBundleDetailPage /></RequireAuth>} />
         <Route path="/retailer/inventory" element={<RequireAuth><RetailerInventoryPage /></RequireAuth>} />
         <Route path="/retailer/complaints" element={<RequireAuth><RetailerComplaintsPage /></RequireAuth>} />
 
@@ -179,9 +204,19 @@ export default function App() {
         {/* Supplier routes */}
         <Route path="/supplier" element={<RequireAuth><SupplierDashboard /></RequireAuth>} />
         <Route path="/supplier/assignments" element={<RequireAuth><SupplierDashboard /></RequireAuth>} />
+        <Route path="/supplier/packages/:packageId" element={<RequireAuth><SupplierPackageDetailPage /></RequireAuth>} />
+        <Route path="/supplier/bundles/:bundleId" element={<RequireAuth><SupplierBundleDetailPage /></RequireAuth>} />
 
-        {/* Wallet — available to every role */}
+        {/* Admin console */}
+        <Route path="/admin" element={<RequireAuth allowedRoles={['admin']}><AdminDashboard /></RequireAuth>} />
+        <Route path="/admin/users" element={<RequireAuth allowedRoles={['admin']}><AdminUsersPage /></RequireAuth>} />
+        <Route path="/admin/activity" element={<RequireAuth allowedRoles={['admin']}><AdminActivityPage /></RequireAuth>} />
+        <Route path="/admin/settings" element={<RequireAuth allowedRoles={['admin']}><AdminSettingsPage /></RequireAuth>} />
+        <Route path="/admin/customer-qr" element={<RequireAuth allowedRoles={['admin']}><AdminCustomerQrPage /></RequireAuth>} />
+
+        {/* Wallet + Settings — available to every role */}
         <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
+        <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
 
         {/* Catch all */}
         <Route path="*" element={<Navigate to="/" replace />} />

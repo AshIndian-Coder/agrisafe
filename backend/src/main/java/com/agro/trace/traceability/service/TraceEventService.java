@@ -29,6 +29,7 @@ public class TraceEventService {
 
     private final TraceEventRepository traceEventRepository;
     private final ObjectMapper objectMapper;
+    private final com.agro.trace.users.repository.UserRepository userRepository;
 
     @Transactional
     public TraceEvent recordEvent(
@@ -43,6 +44,24 @@ public class TraceEventService {
             BigDecimal longitude,
             String qrId,
             String metadataJson) {
+        return recordEvent(action, objectType, objectId, actorUuid, actorRole,
+                previousState, newState, latitude, longitude, qrId, metadataJson, null);
+    }
+
+    @Transactional
+    public TraceEvent recordEvent(
+            ActionType action,
+            String objectType,
+            String objectId,
+            String actorUuid,
+            String actorRole,
+            String previousState,
+            String newState,
+            BigDecimal latitude,
+            BigDecimal longitude,
+            String qrId,
+            String metadataJson,
+            String locationName) {
 
         String eventId = "EVT-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
 
@@ -58,6 +77,7 @@ public class TraceEventService {
         event.setEventTimestamp(Instant.now());
         event.setLatitude(latitude);
         event.setLongitude(longitude);
+        event.setLocationName(locationName);
         event.setQrId(qrId);
         event.setMetadataJson(metadataJson);
         event.setTraceId(MDC.get("correlationId"));
@@ -74,16 +94,36 @@ public class TraceEventService {
     public PagedResponse<TraceEvent> getObjectTrace(String objectType, String objectId, Pageable pageable) {
         Page<TraceEvent> events = traceEventRepository
                 .findByObjectTypeAndObjectIdOrderByEventTimestampDesc(objectType, objectId, pageable);
+        enrichActorNames(events.getContent());
         return PagedResponse.from(events);
     }
 
     public List<TraceEvent> getObjectTraceAll(String objectType, String objectId) {
-        return traceEventRepository.findByObjectTypeAndObjectIdOrderByEventTimestampAsc(objectType, objectId);
+        List<TraceEvent> events = traceEventRepository.findByObjectTypeAndObjectIdOrderByEventTimestampAsc(objectType, objectId);
+        enrichActorNames(events);
+        return events;
     }
 
     public PagedResponse<TraceEvent> getActorTrace(String actorUuid, Pageable pageable) {
         Page<TraceEvent> events = traceEventRepository.findByActorUuidOrderByEventTimestampDesc(actorUuid, pageable);
+        enrichActorNames(events.getContent());
         return PagedResponse.from(events);
+    }
+
+    /** Resolve each actor's display name so timelines show who scanned/moved what. */
+    private void enrichActorNames(List<TraceEvent> events) {
+        if (events.isEmpty()) return;
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        for (TraceEvent e : events) {
+            String uuid = e.getActorUuid();
+            if (uuid == null || "SYSTEM".equalsIgnoreCase(uuid) || names.containsKey(uuid)) continue;
+            names.put(uuid, userRepository.findByUuid(uuid)
+                    .map(u -> u.getName())
+                    .orElse(null));
+        }
+        for (TraceEvent e : events) {
+            e.setActorName(names.get(e.getActorUuid()));
+        }
     }
 
     private String generateEventHash(TraceEvent event) {

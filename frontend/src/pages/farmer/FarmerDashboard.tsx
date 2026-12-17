@@ -90,7 +90,7 @@ export function FarmerDashboard() {
                   </div>
                   <div className="row-side">
                     <StatusBadge status={lot.status} />
-                    <Icon name="arrowRight" size={16} style={{ color: '#98a091' }} />
+                    <Icon name="arrowRight" size={16} style={{ color: 'var(--color-faint)' }} />
                   </div>
                 </div>
               </Reveal>

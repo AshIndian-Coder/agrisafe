@@ -72,13 +72,15 @@ async function login(email, pin = PIN) {
 // ─────────────────────────────────────────────────────────────
 console.log('\n── Auth ──');
 const ROLES = {
-  farmer: 'farmer@demo.agrisafe.in',
-  agent: 'agent@demo.agrisafe.in',
-  supplier: 'supplier@demo.agrisafe.in',
-  manufacturer: 'manufacturer@demo.agrisafe.in',
-  distributor: 'distributor@demo.agrisafe.in',
-  retailer: 'retailer@demo.agrisafe.in',
-  government: 'government@demo.agrisafe.in',
+  farmer: 'abhishekh942005@gmail.com',
+  agent: 'abhay26112010@gmail.com',
+  nodal: 'nodal.agrisafe@gmail.com',
+  testing: 'rajushrma80806415@gmail.com',
+  supplier: 'abhay20101126@gmail.com',
+  manufacturer: 'abhaysharma26112010@gmail.com',
+  distributor: 'ramprasadramshiromansharma1958@gmail.com',
+  retailer: 'abhishekhiitjee2023@gmail.com',
+  government: 'batsy894@gmail.com',
 };
 
 const tokens = {};
@@ -86,10 +88,27 @@ for (const [role, email] of Object.entries(ROLES)) {
   tokens[role] = await login(email);
 }
 
+/** Current holder issues a transfer OTP; receiver verifies it before QR scans count. */
+async function issueAndVerifyOtp(carrierToken, receiverToken, objectId, objectType = 'BUNDLE') {
+  const issued = await call('POST', '/transfers/otp', {
+    token: carrierToken,
+    body: { receiverUuid: '', objectType, objectIds: [objectId] },
+  });
+  const otp = issued?.data?.otp;
+  if (!otp) return false;
+  await call('POST', '/transfers/verify-otp', {
+    token: receiverToken,
+    body: { otp, objectId },
+    expect: [200],
+    label: `POST /transfers/verify-otp (${objectId})`,
+  });
+  return true;
+}
+
 const badLogin = await fetch(`${API}/auth/login`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ email: 'farmer@demo.agrisafe.in', pin: '999999' }),
+  body: JSON.stringify({ email: 'abhishekh942005@gmail.com', pin: '999999' }),
 });
 if (badLogin.status === 401) {
   pass++;
@@ -101,7 +120,7 @@ if (badLogin.status === 401) {
 }
 
 await call('POST', '/auth/otp/send', {
-  body: { email: 'farmer@demo.agrisafe.in' },
+  body: { email: 'abhishekh942005@gmail.com' },
   auth: false,
   label: 'POST /auth/otp/send',
 });
@@ -199,6 +218,8 @@ await call('GET', '/suppliers/packages/available', {
   token: tokens.supplier,
   query: { page: 0, size: 20 },
 });
+await call('GET', '/suppliers/bundles', { token: tokens.supplier });
+await call('GET', '/suppliers/distributors', { token: tokens.supplier });
 
 // ─────────────────────────────────────────────────────────────
 // 5. Manufacturer
@@ -224,7 +245,7 @@ if (!mfgLotId && packagedLot && productId) {
     token: tokens.manufacturer,
     query: { latitude: 19.076, longitude: 72.8777 },
     body: {
-      productId,
+      productId: packagedLot.productId ?? productId,
       inputLotIds: [packagedLot.lotId],
       productionQuantity: 100,
       unit: 'Kg',
@@ -255,7 +276,7 @@ const nodalLots = await call('GET', '/farmer/lots', {
   query: { page: 0, size: 50 },
 });
 const atNodal = (nodalLots?.data?.content || []).find(
-  (l) => l.status === 'AT_NODAL_CENTER' || l.status === 'ACCEPTED',
+  (l) => l.status === 'AT_NODAL_CENTER',
 );
 if (atNodal) {
   await call('GET', `/nodal-centers/lots/${atNodal.lotId}/packaging-plan`, { token: tokens.agent });
@@ -280,6 +301,7 @@ const distBundles = await call('GET', '/distributors/bundles/available', {
 });
 const distBundleId = distBundles?.data?.[0]?.bundleId;
 if (distBundleId) {
+  await issueAndVerifyOtp(tokens.manufacturer, tokens.distributor, distBundleId);
   await call('POST', `/distributors/bundles/${distBundleId}/receive`, {
     token: tokens.distributor,
     query: { latitude: 19.076, longitude: 72.8777 },
@@ -298,6 +320,7 @@ console.log('\n── Retailer ──');
 const retBundles = await call('GET', '/retailers/bundles', { token: tokens.retailer });
 const retBundleId = retBundles?.data?.[0]?.bundleId;
 if (retBundleId) {
+  await issueAndVerifyOtp(tokens.distributor, tokens.retailer, retBundleId);
   await call('POST', `/retailers/bundles/${retBundleId}/receive`, {
     token: tokens.retailer,
     query: { latitude: 19.076, longitude: 72.8777 },
@@ -358,7 +381,7 @@ await call('GET', '/testing/packages/SMOKE-PKG/results', {
 // 10. Consumer (public) + QR
 // ─────────────────────────────────────────────────────────────
 console.log('\n── Consumer / QR (public) ──');
-const qrToken = process.env.QR_TOKEN || 'QR-96C5013C-787';
+const qrToken = process.env.QR_TOKEN || existingLotId || 'QR-96C5013C-787';
 await call('GET', `/public/products/${qrToken}`, { auth: false });
 await call('GET', `/public/products/${qrToken}/trace`, { auth: false });
 // Consumer verification is read-only: the same token must work forever.
@@ -443,7 +466,9 @@ await call('DELETE', '/users/wallet', {
 //
 //   farmer creates lot → agent accepts → agent packages →
 //   supplier receives → manufacturer builds lot → bundles →
-//   distributor receives → distributor verifies → retailer receives
+//   manufacturer dispatches directly to distributor →
+//   distributor receives & verifies → distributor dispatches directly →
+//   retailer receives
 //
 // This is the path that proves the desks actually hand work over.
 // ─────────────────────────────────────────────────────────────
@@ -493,7 +518,56 @@ if (!productId) {
     });
   }
 
-  // 4. Agent splits it into packages
+  // 3b. Unified load OTP: agent issues ONE code for the whole vehicle,
+  //     the nodal centre verifies it once.
+  if (onDesk) {
+    const issued = await call('POST', '/agents/trips/current/issue-otp', {
+      token: tokens.agent,
+      expect: [200, 201],
+      label: 'POST /agents/trips/current/issue-otp',
+    });
+    const tripId = issued?.data?.tripId;
+    const otp = issued?.data?.otp;
+    if (tripId && otp) {
+      await call('POST', `/agents/trips/${tripId}/verify-otp`, {
+        token: tokens.nodal,
+        body: { otp },
+        expect: [200, 201],
+        label: `POST /agents/trips/${tripId}/verify-otp`,
+      });
+
+      // 3c. Nodal centre scan-receives the lot (agent QR).
+      const acceptedLot = await call('GET', `/lots/${chainLotId}`, { token: tokens.nodal });
+      const agentQrId = acceptedLot?.data?.qrId;
+      await call('POST', `/lots/${chainLotId}/receive-at-nodal`, {
+        token: tokens.nodal,
+        query: {
+          latitude: 19.076,
+          longitude: 72.8777,
+          qrId: agentQrId,
+        },
+        expect: [200, 201],
+        label: `POST /lots/${chainLotId}/receive-at-nodal`,
+      });
+    }
+  }
+
+  // 3d. Nodal centre sets the destination manufacturer plant for the lot
+  //     (sub-lots inherit it when generated).
+  let destMfrUuid = null;
+  {
+    const mfrs = await call('GET', '/suppliers/manufacturers', { token: tokens.supplier });
+    const destMfr = (mfrs?.data || []).find((m) => (m.email || '').includes('abhaysharma'));
+    destMfrUuid = destMfr?.uuid ?? null;
+    await call('POST', `/lots/${chainLotId}/destination`, {
+      token: tokens.nodal,
+      query: { manufacturerUuid: destMfrUuid },
+      expect: [200, 201],
+      label: `POST /lots/${chainLotId}/destination`,
+    });
+  }
+
+  // 4. Packages can only be generated after receipt (AT_NODAL_CENTER)
   const pkgs = await call('POST', `/nodal-centers/lots/${chainLotId}/split`, {
     token: tokens.agent,
     body: { quantities: [25], packageType: 'STANDARD' },
@@ -501,6 +575,33 @@ if (!productId) {
     label: `POST /nodal-centers/lots/${chainLotId}/split`,
   });
   const chainPkgId = pkgs?.data?.[0]?.packageId;
+
+  // 4b. Packed lots desk shows the lot with its child package QRs.
+  await call('GET', '/nodal-centers/packed-lots', {
+    token: tokens.agent,
+    label: 'GET /nodal-centers/packed-lots',
+  });
+
+  // 4c. The testing bench must record a PASS before the package may leave
+  if (chainPkgId) {
+    const pkgDetail = await call('GET', `/nodal-centers/packages/${chainPkgId}`, { token: tokens.agent });
+    const pkgQrId = pkgDetail?.data?.qrId;
+    await call('POST', '/testing/submit', {
+      token: tokens.testing,
+      body: {
+        packageId: chainPkgId,
+        testProfileId: 1,
+        measuredValue: '10',
+        unit: '%',
+        mandatory: true,
+        qrId: pkgQrId,
+        latitude: 19.076,
+        longitude: 72.8777,
+      },
+      expect: [200, 201],
+      label: `POST /testing/submit (${chainPkgId})`,
+    });
+  }
 
   // 5. Supplier takes the package
   if (chainPkgId) {
@@ -516,7 +617,7 @@ if (!productId) {
     }
     await call('POST', `/suppliers/packages/${chainPkgId}/receive`, {
       token: tokens.supplier,
-      query: { latitude: 19.076, longitude: 72.8777, qrId: waiting?.qrId },
+      query: { latitude: 19.076, longitude: 72.8777 },
       expect: [200, 201],
       label: `POST /suppliers/packages/${chainPkgId}/receive`,
     });
@@ -539,6 +640,24 @@ if (!productId) {
       failures.push(`Package ${chainPkgId} remained in the available list after receipt`);
       fail++;
     }
+
+    // 5b. Supplier dispatches to the plant; the plant receives by scanning.
+    await call('POST', `/suppliers/packages/${chainPkgId}/dispatch`, {
+      token: tokens.supplier,
+      query: { manufacturerUuid: destMfrUuid, latitude: 19.076, longitude: 72.8777 },
+      expect: [200, 201],
+      label: `POST /suppliers/packages/${chainPkgId}/dispatch`,
+    });
+    await issueAndVerifyOtp(tokens.supplier, tokens.manufacturer, chainPkgId, 'PACKAGE');
+    const atPlant = await call('GET', `/manufacturers/packages/${chainPkgId}`, {
+      token: tokens.manufacturer,
+    });
+    await call('POST', `/manufacturers/packages/${chainPkgId}/receive`, {
+      token: tokens.manufacturer,
+      query: { latitude: 19.076, longitude: 72.8777, qrId: atPlant?.data?.qrId },
+      expect: [200, 201],
+      label: `POST /manufacturers/packages/${chainPkgId}/receive`,
+    });
   }
 
   // 6. Manufacturer turns the supplier-held package into a production lot + bundles
@@ -567,22 +686,32 @@ if (!productId) {
     chainBundleId = made?.data?.[0]?.bundleId;
   }
 
-  // 7. Distributor picks the bundle up and verifies it
+  // 7. Manufacturer dispatches the bundle directly to a distribution centre
   if (chainBundleId) {
-    const distDesk = await call('GET', '/distributors/bundles/available', {
-      token: tokens.distributor,
+    const dispatched = await call('POST', `/manufacturers/bundles/${chainBundleId}/dispatch`, {
+      token: tokens.manufacturer,
+      query: { latitude: 19.076, longitude: 72.8777 },
+      expect: [200, 201],
+      label: `POST /manufacturers/bundles/${chainBundleId}/dispatch`,
     });
-    const visible = (distDesk?.data || []).find((b) => b.bundleId === chainBundleId);
-    if (!visible) {
-      console.log(`  ✗ bundle ${chainBundleId} did NOT appear on the distributor's desk`);
+    const distributorUuid = dispatched?.data?.currentCustodianUuid;
+
+    // 7b. It appears in transit on the distributor's desk
+    const distDesk = await call('GET', '/distributors/bundles/available', { token: tokens.distributor });
+    const onDistDesk = (distDesk?.data || []).find((b) => b.bundleId === chainBundleId);
+    if (!onDistDesk) {
+      console.log(`  ✗ bundle ${chainBundleId} did NOT appear on distributor ${distributorUuid}'s desk`);
       failures.push(`Distributor desk did not show bundle ${chainBundleId}`);
       fail++;
     }
+
+    // 7c. Distributor verifies the manufacturer's OTP and scans it in
+    await issueAndVerifyOtp(tokens.manufacturer, tokens.distributor, chainBundleId);
     await call('POST', `/distributors/bundles/${chainBundleId}/receive`, {
       token: tokens.distributor,
       query: { latitude: 19.076, longitude: 72.8777 },
       expect: [200, 201],
-      label: `POST /distributors/bundles/${chainBundleId}/receive`,
+      label: `POST /distributors/bundles/${chainBundleId}/receive (direct)`,
     });
     await call('POST', `/distributors/bundles/${chainBundleId}/verify`, {
       token: tokens.distributor,
@@ -591,8 +720,25 @@ if (!productId) {
     });
   }
 
-  // 8. Retailer takes the bundle in
+  // 8. Distributor dispatches the bundle directly to the retailer
   if (chainBundleId) {
+    const retailers = await call('GET', '/distributors/retailers', { token: tokens.distributor });
+    const retUuid = (retailers?.data || []).find((r) => r.email === ROLES.retailer)?.uuid
+      || (retailers?.data || [])[0]?.uuid;
+    const released = await call('POST', `/distributors/bundles/${chainBundleId}/dispatch/${retUuid}`, {
+      token: tokens.distributor,
+      query: { latitude: 19.076, longitude: 72.8777 },
+      expect: [200, 201],
+      label: `POST /distributors/bundles/${chainBundleId}/dispatch/{retailer}`,
+    });
+    const custodian = released?.data?.currentCustodianUuid;
+    if (custodian !== retUuid) {
+      console.log(`  ✗ bundle ${chainBundleId} custodian is ${custodian}, expected retailer ${retUuid}`);
+      failures.push(`Direct dispatch left bundle ${chainBundleId} with ${custodian}`);
+      fail++;
+    }
+
+    // 8b. The retailer sees it and accepts it with the distributor's OTP
     const retailDesk = await call('GET', '/retailers/bundles', { token: tokens.retailer });
     const visible = (retailDesk?.data || []).find((b) => b.bundleId === chainBundleId);
     if (!visible) {
@@ -600,6 +746,7 @@ if (!productId) {
       failures.push(`Retailer desk did not show bundle ${chainBundleId}`);
       fail++;
     }
+    await issueAndVerifyOtp(tokens.distributor, tokens.retailer, chainBundleId);
     await call('POST', `/retailers/bundles/${chainBundleId}/receive`, {
       token: tokens.retailer,
       query: { latitude: 19.076, longitude: 72.8777 },
@@ -621,3 +768,4 @@ if (failures.length) {
   for (const f of failures) console.log('  • ' + f);
 }
 process.exit(fail ? 1 : 0);
+

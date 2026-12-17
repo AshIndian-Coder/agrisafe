@@ -40,12 +40,28 @@ public class AgentController {
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false) String qrId,
-            @RequestParam(required = false) String rotatingCode,
+            @RequestParam(required = false) String locationName,
             Authentication authentication) {
         var response = lotService.acceptLot(lotId, authentication.getName(),
                 latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
                 longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
-                qrId, rotatingCode);
+                qrId, locationName);
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
+    /** The collecting agent declines this lot at pickup (recorded for the load report). */
+    @PostMapping("/lots/{lotId}/reject")
+    public ResponseEntity<ApiResponse<LotResponse>> rejectLot(
+            @PathVariable String lotId,
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String locationName,
+            Authentication authentication) {
+        var response = lotService.rejectLot(lotId, authentication.getName(), reason,
+                latitude != null ? java.math.BigDecimal.valueOf(latitude) : null,
+                longitude != null ? java.math.BigDecimal.valueOf(longitude) : null,
+                locationName);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 

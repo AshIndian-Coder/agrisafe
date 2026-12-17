@@ -49,6 +49,9 @@ public class Bundle extends BaseEntity {
     @Column(name = "qr_id", length = 64)
     private String qrId;
 
+    @Column(name = "item_qr_id", length = 64)
+    private String itemQrId;
+
     @Column(name = "blockchain_ref", length = 128)
     private String blockchainRef;
 
@@ -72,6 +75,13 @@ public class Bundle extends BaseEntity {
 
     @Column(name = "distributor_verified", nullable = false)
     private boolean distributorVerified = false;
+
+    /** Where the carrier must deliver next (set when the bundle is released). */
+    @Column(name = "next_destination_uuid", length = 36)
+    private String nextDestinationUuid;
+
+    @Column(name = "next_destination_role", length = 32)
+    private String nextDestinationRole;
 
     @Column(name = "notes", length = 2000)
     private String notes;

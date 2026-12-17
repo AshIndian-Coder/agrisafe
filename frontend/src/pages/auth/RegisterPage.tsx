@@ -6,11 +6,13 @@
  *   POST /auth/signup            → email + name + userType + PIN → session
  */
 import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
 import { useAuthStore } from '../../core/auth-store';
 import { Icon, Logo, type IconName } from '../../components/icons';
 import { Button } from '../../components/common/UI';
+import { FarmToCityScene } from '../../components/auth/FarmToCityScene';
 import type { AuthResponse } from '../../types';
 
 type Step = 'email' | 'otp' | 'details';
@@ -166,6 +168,7 @@ export function RegisterPage() {
             </div>
           </div>
         </div>
+        <FarmToCityScene />
       </aside>
 
       <main className="auth-main">
@@ -180,7 +183,7 @@ export function RegisterPage() {
             </div>
           </div>
 
-          <div className="step-dots" aria-hidden="true">
+          <div className="step-dots" aria-hidden="true" style={{ '--step': stepIndex } as CSSProperties}>
             {STEPS.map((s, i) => (
               <span key={s} className={`step-dot ${i < stepIndex ? 'done' : ''} ${i === stepIndex ? 'on' : ''}`} />
             ))}
@@ -214,7 +217,7 @@ export function RegisterPage() {
           {step === 'otp' && (
             <div className="step-enter">
               <p className="hint" style={{ marginTop: 0, marginBottom: 12 }}>
-                Enter the code sent to <strong style={{ color: '#212b23' }}>{email}</strong>.
+                Enter the code sent to <strong style={{ color: 'var(--color-ink)' }}>{email}</strong>.
               </p>
               <div className="field">
                 <label className="label" htmlFor="reg-otp">

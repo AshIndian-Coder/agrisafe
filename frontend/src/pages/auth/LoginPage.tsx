@@ -6,6 +6,7 @@
  *   POST /auth/login      → email + PIN → session
  */
 import { useEffect, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { api, ApiError } from '../../core/api';
 import { useAuthStore } from '../../core/auth-store';
@@ -31,6 +32,33 @@ export function LoginPage() {
   const [status, setStatus] = useState('');
   const [otpToken, setOtpToken] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
+  const [adminPin, setAdminPin] = useState('');
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const adminSession = useAuthStore((s) => s.signedIn && s.userType === 'SYSTEM_ADMIN');
+
+  /** Quick entry for the admin console: the admin account's PIN, no OTP step. */
+  const openAdmin = async () => {
+    if (adminSession) {
+      navigate('/admin');
+      return;
+    }
+    if (adminPin.length !== 6) return;
+    setAdminBusy(true);
+    setAdminError(null);
+    try {
+      const res = await api.post<AuthResponse>('/auth/login', {
+        body: { email: 'admin.agrisafe@gmail.com', pin: adminPin },
+        auth: false,
+      });
+      setFromResponse(res);
+      navigate('/admin');
+    } catch (err) {
+      setAdminError(err instanceof ApiError ? err.message : 'Admin sign-in failed');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -121,6 +149,40 @@ export function LoginPage() {
 
   return (
     <div className="auth-screen">
+      <div className="admin-corner">
+        <span className="admin-corner-label">
+          <Icon name="shield" size={14} /> Admin
+        </span>
+        {adminSession ? (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openAdmin()}>
+            Open console
+          </button>
+        ) : (
+          <>
+            <input
+              className="input input-mono admin-corner-pin"
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="PIN"
+              aria-label="Admin PIN"
+              value={adminPin}
+              onChange={(e) => setAdminPin(e.target.value.replace(/\D/g, ''))}
+              onKeyDown={(e) => e.key === 'Enter' && void openAdmin()}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void openAdmin()}
+              disabled={adminPin.length !== 6 || adminBusy}
+            >
+              {adminBusy ? 'Opening…' : 'Open'}
+            </button>
+          </>
+        )}
+        {adminError && <span className="admin-corner-error">{adminError}</span>}
+      </div>
+
       <aside className="auth-side">
         <div className="auth-side-inner">
           <div>
@@ -174,7 +236,7 @@ export function LoginPage() {
             </div>
           </div>
 
-          <div className="step-dots" aria-hidden="true">
+          <div className="step-dots" aria-hidden="true" style={{ '--step': stepIndex } as CSSProperties}>
             {STEPS.map((s, i) => (
               <span key={s} className={`step-dot ${i < stepIndex ? 'done' : ''} ${i === stepIndex ? 'on' : ''}`} />
             ))}
@@ -208,7 +270,7 @@ export function LoginPage() {
           {step === 'otp' && (
             <div className="step-enter">
               <p className="hint" style={{ marginTop: 0, marginBottom: 12 }}>
-                Enter the code sent to <strong style={{ color: '#212b23' }}>{email}</strong>.
+                Enter the code sent to <strong style={{ color: 'var(--color-ink)' }}>{email}</strong>.
               </p>
               <div className="field">
                 <label className="label" htmlFor="login-otp">
@@ -259,7 +321,7 @@ export function LoginPage() {
           {step === 'pin' && (
             <div className="step-enter">
               <p className="hint" style={{ marginTop: 0, marginBottom: 12 }}>
-                Enter the PIN for <strong style={{ color: '#212b23' }}>{email}</strong>.
+                Enter the PIN for <strong style={{ color: 'var(--color-ink)' }}>{email}</strong>.
               </p>
               <div className="field">
                 <label className="label" htmlFor="login-pin">
@@ -304,6 +366,9 @@ export function LoginPage() {
 
           <p className="auth-alt">
             New to AgriSafe? <Link to="/register">Create an account</Link>
+          </p>
+          <p className="auth-alt">
+            Shopping? <Link to="/shop">Browse products and scan any pack</Link>
           </p>
         </div>
       </main>

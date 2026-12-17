@@ -11,6 +11,10 @@ import java.util.Optional;
 @Repository
 public interface QrCredentialRepository extends JpaRepository<QrCredential, Long> {
     Optional<QrCredential> findByQrId(String qrId);
+    Optional<QrCredential> findFirstByObjectTypeAndObjectIdAndStageOrderByIssuedAtAsc(
+            String objectType, String objectId, String stage);
+    Optional<QrCredential> findFirstByObjectTypeAndObjectIdAndStatusOrderByIssuedAtAsc(
+            String objectType, String objectId, QrStatus status);
     List<QrCredential> findByObjectTypeAndObjectId(String objectType, String objectId);
     List<QrCredential> findByStatus(QrStatus status);
     boolean existsByQrId(String qrId);

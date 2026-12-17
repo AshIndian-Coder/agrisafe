@@ -76,6 +76,33 @@ public class Lot extends BaseEntity {
     @Column(name = "nodal_center_id")
     private Long nodalCenterId;
 
+    @Column(name = "assigned_center_id", length = 64)
+    private String assignedCenterId;
+
+    @Column(name = "assigned_agent_uuid", length = 64)
+    private String assignedAgentUuid;
+
+    /** The collecting-agent load (trip) this lot is travelling in. */
+    @Column(name = "trip_id")
+    private Long tripId;
+
+    /** Manufacturer plant this lot is headed to (set at the first nodal centre). */
+    @Column(name = "destination_manufacturer_uuid", length = 36)
+    private String destinationManufacturerUuid;
+
+    @Column(name = "destination_city", length = 100)
+    private String destinationCity;
+
+    /** Collecting agent who rejected this lot at pickup, and when. */
+    @Column(name = "rejected_by", length = 36)
+    private String rejectedBy;
+
+    @Column(name = "rejected_at")
+    private Instant rejectedAt;
+
+    @Column(name = "rejected_reason", length = 500)
+    private String rejectedReason;
+
     @Column(name = "blockchain_ref", length = 128)
     private String blockchainRef;
 

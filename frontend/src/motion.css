@@ -1,0 +1,762 @@
+/* ══════════════════════════════════════════════════════════════
+   AgriSafe — motion layer
+   Apple-style choreography, loaded after the design system.
+
+   Rules this file follows:
+   - one entrance per container (the page settles once; its content
+     is already there — no per-row or per-card load staggers);
+   - transform + opacity only, so motion stays on the compositor;
+   - springs for anything the user can touch or dismiss;
+   - high-frequency surfaces (nav, lists, tables) do not animate;
+   - reduced motion collapses the choreography instead of shortening it.
+   ══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Spring fallbacks (Safari < 17.2, older Firefox) */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring-soft: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 110ms;
+  --dur-base: 200ms;
+  --dur-sheet: 360ms;
+  --rise: 6px;
+}
+
+/* Subtle overshoot: settles like a sheet, not a rubber ball. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(
+      0,
+      0.004,
+      0.016 2.5%,
+      0.063 5.1%,
+      0.321 12.8%,
+      0.512 18.4%,
+      0.707 25.2%,
+      0.858 33.4%,
+      0.943 41.4%,
+      0.985 49.3%,
+      1.002 56.6%,
+      1.008 63.8%,
+      1.005 72.9%,
+      1.001 84.1%,
+      1
+    );
+    --ease-spring-soft: linear(
+      0,
+      0.01,
+      0.04 3%,
+      0.16 6.5%,
+      0.52 15%,
+      0.78 22%,
+      0.94 30%,
+      1.02 38%,
+      1.035 46%,
+      1.03 55%,
+      1.012 68%,
+      1.002 82%,
+      1
+    );
+  }
+}
+
+/* ── Keyframes ─────────────────────────────────────────────── */
+
+@keyframes motionPageSettle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--rise), 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motionModalSpring {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motionSheetUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motionTickLand {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes motionTickRing {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+/* Keeps the stamp centred while it lands (base uses translate). */
+@keyframes motionStampLand {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.35) rotate(-10deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.98) rotate(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(-4deg);
+  }
+}
+
+@keyframes motionNoteDrop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Route change: one entrance, the whole page ────────────── */
+
+.page {
+  animation: motionPageSettle 260ms var(--ease-out-expo) both;
+}
+
+/* ── Modals: backdrop fades, panel springs ─────────────────── */
+
+.modal-backdrop {
+  animation: fadeIn 180ms ease both;
+}
+
+.modal {
+  animation: motionModalSpring 320ms var(--ease-spring) both;
+  transform-origin: 50% 50%;
+}
+
+/* Popovers grow out of their trigger, not out of their own center.
+   The trigger's corner is measured in JS and written to --origin-x/y. */
+.account-menu,
+.nav-search-panel {
+  transform-origin: var(--origin-x, 100%) var(--origin-y, 0%);
+  animation: motionMenuGrow 200ms var(--ease-spring) both;
+}
+
+@keyframes motionMenuGrow {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(-4px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* Phones get a native sheet: it rises from the bottom edge, once. */
+@media (max-width: 640px) {
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal {
+    width: 100%;
+    max-width: none;
+    max-height: 92dvh;
+    margin: 0;
+    padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
+    border-radius: 28px 28px 0 0;
+    animation: motionSheetUp var(--dur-sheet) var(--ease-spring) both;
+    transform-origin: 50% 100%;
+  }
+}
+
+/* ── Scan success: panel lands, tick lands with it ─────────── */
+
+.scan-success {
+  animation: motionModalSpring 300ms var(--ease-spring) both;
+}
+
+.scan-success-tick {
+  position: relative;
+  animation: motionTickLand 300ms var(--ease-spring-soft) 60ms both;
+}
+
+/* A single ring of confirmation, synced to the tick — not a loop. */
+.scan-success-tick::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(27, 122, 75, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  animation: motionTickRing 520ms var(--ease-out) 140ms both;
+}
+
+/* ── Consumed stamp: the QR reads as physically stamped ────── */
+
+.rq-stamp {
+  animation: motionStampLand 300ms var(--ease-spring-soft) 120ms both;
+}
+
+.rq-image {
+  animation: fadeIn 180ms ease both;
+}
+
+/* ── Feedback: notes and errors drop in, once ──────────────── */
+
+.note,
+.error-banner {
+  animation: motionNoteDrop 200ms var(--ease-out) both;
+}
+
+/* ── Press and release: fast down, spring back ─────────────── */
+
+.btn {
+  transition:
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out),
+    box-shadow var(--dur-ui) var(--ease-out),
+    transform 180ms var(--ease-spring-soft);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+  transition: transform 90ms var(--ease-out);
+}
+
+.icon-btn,
+.qr-close,
+.bnav-item,
+.nav-item,
+.role-option {
+  transition-timing-function: var(--ease-spring-soft);
+}
+
+.icon-btn:active,
+.qr-close:active,
+.bnav-item:active,
+.nav-item:active,
+.role-option:active {
+  transition: transform 90ms var(--ease-out);
+}
+
+/* ── Materials: honour the OS accessibility switches ──────── */
+
+@media (prefers-reduced-transparency: reduce) {
+  .agri-sidebar,
+  .agri-topbar,
+  .agri-bottomnav,
+  .account-menu,
+  .nav-search-panel,
+  .nav-search[data-open="true"],
+  .card,
+  .stack:has(.row),
+  .stat-grid,
+  .modal,
+  .auth-card,
+  .admin-corner,
+  .btn-secondary {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: #ffffff;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .card,
+  .stat-grid,
+  .stack:has(.row) {
+    box-shadow: none;
+    outline: 1px solid rgba(24, 46, 32, 0.34);
+    outline-offset: -1px;
+  }
+}
+
+/* ── Reduced motion: collapse the choreography ────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .page,
+  .modal-backdrop,
+  .modal,
+  .scan-success,
+  .scan-success-tick,
+  .scan-success-tick::after,
+  .rq-stamp,
+  .rq-image,
+  .note,
+  .error-banner {
+    animation: none !important;
+  }
+
+  .btn,
+  .icon-btn,
+  .qr-close,
+  .bnav-item,
+  .nav-item,
+  .role-option,
+  .card {
+    transition-duration: 1ms !important;
+  }
+
+  .btn:active:not(:disabled),
+  .icon-btn:active,
+  .qr-close:active,
+  .bnav-item:active,
+  .nav-item:active,
+  .role-option:active,
+  .card.row-hover:active {
+    transform: none !important;
+  }
+
+  .rq-stamp {
+    transform: translate(-50%, -50%) !important;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Pointer aura
+   A soft green comet that flows with the pointer (head + chasing
+   tail), flipping to white over dark surfaces. Presses send a
+   radiant burst and ink the pressed box with its own colour.
+   All fixed overlays: no layout, no paint outside themselves.
+   ══════════════════════════════════════════════════════════════ */
+
+.cursor-aura,
+.cursor-tail {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483000;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform;
+}
+
+.cursor-aura {
+  width: 13px;
+  height: 13px;
+  background: radial-gradient(
+    circle at 35% 35%,
+    rgba(127, 215, 178, 0.95),
+    rgba(42, 143, 104, 0.78) 52%,
+    rgba(22, 122, 85, 0.28) 78%,
+    rgba(22, 122, 85, 0) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.45),
+    0 0 10px 2px rgba(22, 122, 85, 0.18);
+  transform: translate3d(-100px, -100px, 0) translate(-50%, -50%);
+  transition:
+    opacity 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.cursor-aura.is-visible {
+  opacity: 1;
+}
+
+/* Over dark/green surfaces the aura becomes white. */
+.cursor-aura.is-dark {
+  background: radial-gradient(
+    circle at 35% 35%,
+    rgba(255, 255, 255, 1),
+    rgba(232, 245, 238, 0.92) 45%,
+    rgba(167, 215, 192, 0.55) 72%,
+    rgba(167, 215, 192, 0) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.65),
+    0 0 12px 3px rgba(255, 255, 255, 0.3);
+}
+
+/* Press ring: transform + opacity only. */
+.cursor-aura::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(22, 122, 85, 0.5);
+  opacity: 0;
+  transform: scale(0.55);
+  transition:
+    transform 200ms var(--ease-spring-soft),
+    opacity 140ms ease;
+}
+
+.cursor-aura.is-dark::after {
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.cursor-aura.is-press::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* The wind: a soft, blurry trail chasing the head. */
+.cursor-tail {
+  z-index: 2147482998;
+  width: 20px;
+  height: 20px;
+  background: radial-gradient(
+    circle,
+    rgba(94, 224, 160, 0.34) 0%,
+    rgba(42, 143, 104, 0.16) 55%,
+    rgba(22, 122, 85, 0) 100%
+  );
+  filter: blur(1.5px);
+  transform: translate3d(-100px, -100px, 0) translate(-50%, -50%);
+  transition: opacity 180ms ease;
+}
+
+.cursor-tail.is-visible {
+  opacity: 1;
+}
+
+.cursor-tail.is-dark {
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.4) 0%,
+    rgba(232, 245, 238, 0.2) 55%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.cursor-burst-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482999;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cursor-burst {
+  position: absolute;
+  width: 180px;
+  height: 180px;
+  margin: -90px 0 0 -90px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.9) 0%,
+    var(--burst, rgba(42, 143, 104, 0.5)) 26%,
+    rgba(22, 122, 85, 0.16) 52%,
+    transparent 72%
+  );
+  animation: cursorBurst 480ms var(--ease-out) both;
+}
+
+/* Ink inside the pressed box: the whole tab fills the colour. */
+.cursor-ink {
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  margin: -110px 0 0 -110px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.55) 0%,
+    var(--burst, rgba(42, 143, 104, 0.42)) 30%,
+    rgba(22, 122, 85, 0.1) 58%,
+    transparent 74%
+  );
+  z-index: 0;
+  animation: cursorInk 520ms var(--ease-out) both;
+}
+
+@keyframes cursorBurst {
+  from {
+    opacity: 0.95;
+    transform: scale(0.12);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@keyframes cursorInk {
+  from {
+    opacity: 0.9;
+    transform: scale(0.15);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+@keyframes cursorBurstFade {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cursor-aura::after {
+    display: none;
+  }
+  .cursor-burst,
+  .cursor-ink {
+    animation: cursorBurstFade 200ms ease both;
+  }
+  .cursor-tail {
+    filter: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Draggable sheet (mobile)
+   The header is the grab handle. While dragging, JS drives the
+   transform directly - no transition, no animation - so the sheet
+   IS the finger. Release hands off to the spring in SheetDrag.
+   ══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 640px) {
+  .modal-header {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .modal[data-dragging] {
+    transition: none !important;
+    animation: none !important;
+    cursor: grabbing;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Glasshouse motion
+   Glide · handoff · staged focus · confirmation pulses.
+   Everything below is transform/opacity/filter only, and the
+   global reduced-motion kill switch covers every one of them.
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── Tap pill glide: one indicator travels, no item blinks ── */
+
+.nav-glide,
+.bnav-glide {
+  transition:
+    transform 440ms var(--ease-spring),
+    width 440ms var(--ease-spring),
+    height 440ms var(--ease-spring),
+    opacity 180ms ease;
+}
+
+.nav-glide.is-instant,
+.bnav-glide.is-instant {
+  transition: none;
+}
+
+/* ── Skeleton handoff: content resolves out of a blur instead of
+      teleporting in. One resolve per block, never per row. ── */
+
+.page .card:not([data-tilt]),
+.page .stat-grid,
+.page .stack:has(.row) {
+  transition:
+    opacity 260ms var(--ease-out),
+    filter 300ms var(--ease-out),
+    box-shadow var(--dur-ui) var(--ease-out),
+    transform var(--dur-ui) var(--ease-out);
+}
+
+@starting-style {
+  .page .card:not([data-tilt]),
+  .page .stat-grid,
+  .page .stack:has(.row) {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+
+/* ── Staged focus: a modal enters in three beats, ending on its
+      actions, and the focused control grows its ring. ── */
+
+@keyframes motionStageFade {
+  from {
+    opacity: 0;
+    filter: blur(1.5px);
+  }
+}
+
+.modal-header,
+.modal .field,
+.modal .pin-row:not(.invalid),
+.modal .note,
+.modal-actions {
+  animation: motionStageFade 300ms var(--ease-out) both;
+}
+
+.modal-header {
+  animation-delay: 40ms;
+}
+
+.modal .field,
+.modal .pin-row:not(.invalid) {
+  animation-delay: 80ms;
+}
+
+.modal .note {
+  animation-delay: 130ms;
+}
+
+.modal-actions {
+  animation-delay: 160ms;
+}
+
+@keyframes motionRingGrow {
+  from {
+    box-shadow: 0 0 0 0 rgba(22, 122, 85, 0);
+  }
+  to {
+    box-shadow: 0 0 0 4px rgba(22, 122, 85, 0.14);
+  }
+}
+
+.input:focus,
+.textarea:focus,
+.pin-box:focus {
+  animation: motionRingGrow 300ms var(--ease-out);
+}
+
+/* ── Confirmation: a tab icon pops once, a GPS dot breathes ── */
+
+@keyframes motionSealPulse {
+  from {
+    box-shadow:
+      inset 0 0 0 1px rgba(27, 122, 75, 0.14),
+      0 0 0 0 rgba(27, 122, 75, 0.32),
+      0 18px 44px -24px rgba(27, 122, 75, 0.45);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 1px rgba(27, 122, 75, 0.14),
+      0 0 0 18px rgba(27, 122, 75, 0),
+      0 18px 44px -24px rgba(27, 122, 75, 0.45);
+  }
+}
+
+.seal-ok .seal-inner {
+  animation:
+    sealPop 0.5s var(--ease-out-expo) both,
+    motionSealPulse 900ms var(--ease-out) 520ms;
+}
+
+@keyframes motionTapPop {
+  0% {
+    transform: scale(0.86);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bnav-item.active svg {
+  animation: motionTapPop 320ms var(--ease-spring);
+}
+
+@keyframes motionDotPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(27, 122, 75, 0.32);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(27, 122, 75, 0);
+  }
+}
+
+.gps-ok .gps-dot {
+  animation: motionDotPulse 1.8s ease-in-out infinite;
+}
+
+/* ── Search expands: the icon nudges toward the field it opened ── */
+
+.nav-search[data-open="true"] .nav-search-toggle svg {
+  transform: translateX(1px) scale(0.92);
+  transition: transform 320ms var(--ease-spring);
+}
+
+.nav-search-toggle svg {
+  transition: transform 320ms var(--ease-spring);
+}
+
+/* ── Reduced motion: collapse, don't shorten ── */
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-glide,
+  .bnav-glide {
+    transition: none !important;
+  }
+
+  [data-tilt],
+  [data-tilt].is-tilting {
+    transform: none !important;
+    transition: none !important;
+    will-change: auto;
+  }
+
+  .modal-header,
+  .modal .field,
+  .modal .pin-row,
+  .modal .note,
+  .modal-actions,
+  .input:focus,
+  .textarea:focus,
+  .pin-box:focus,
+  .bnav-item.active svg {
+    animation: none !important;
+  }
+
+  .gps-ok .gps-dot {
+    animation: none !important;
+  }
+
+  .nav-search-input {
+    transition: opacity 120ms ease !important;
+  }
+}

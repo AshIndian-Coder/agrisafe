@@ -27,7 +27,15 @@ public record ManufacturerLotResponse(
             BigDecimal quantity,
             String unit,
             String qrId,
+            /** QR shared by every numbered item inside the bundle. */
+            String itemQrId,
             LotStatus status,
-            Instant createdAt
+            Instant createdAt,
+            List<ItemResponse> items
+    ) {}
+
+    public record ItemResponse(
+            int itemNumber,
+            String itemQrId
     ) {}
 }

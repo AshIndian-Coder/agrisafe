@@ -10,17 +10,37 @@ import { humanize } from '../../core/format';
 import { Icon, Logo } from '../../components/icons';
 import { QrScanner } from '../../components/qr/QrScanner';
 import { Spinner, Note } from '../../components/common/UI';
-import type { BlockchainStatus, ProductVerification, TraceEvent } from '../../types';
+import type { BlockchainStatus, ProductVerification } from '../../types';
+
+/** Privacy-safe journey step returned by the public trace endpoint. */
+interface PublicTraceStep {
+  action: string;
+  occurredAt?: string;
+}
+
+/** Quality measurement as exposed publicly: no tester identity. */
+interface PublicTest {
+  standardName?: string;
+  measuredValue?: string;
+  unit?: string;
+  result?: string;
+  minThreshold?: string;
+  maxThreshold?: string;
+  mandatory?: boolean;
+  testedAt?: string;
+}
 
 /** Accepts either a raw token or a full URL that contains one. */
 function extractToken(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  if (trimmed.includes('/')) {
-    const parts = trimmed.split('/').filter(Boolean);
+  // Strip query string / fragment so "…/verify/QR-XXX?src=pack" stays clean.
+  const clean = trimmed.split(/[?#]/)[0];
+  if (clean.includes('/')) {
+    const parts = clean.split('/').filter(Boolean);
     return parts[parts.length - 1] ?? '';
   }
-  return trimmed;
+  return clean;
 }
 
 /**
@@ -42,18 +62,15 @@ const AMOY_EXPLORER = 'https://amoy.polygonscan.com/tx/';
 
 const JOURNEY = [
   { key: 'origin', label: 'Origin registered', match: () => true },
-  { key: 'collection', label: 'Collected by an agent', match: (t: TraceEvent[]) => hasEvent(t, 'ACCEPTED') },
-  { key: 'nodal', label: 'Processed at a nodal centre', match: (t: TraceEvent[]) => hasEvent(t, 'NODAL') || hasEvent(t, 'PACKAGE') },
-  { key: 'testing', label: 'Quality tested', match: (t: TraceEvent[]) => hasEvent(t, 'TEST') },
-  { key: 'manufacturing', label: 'Manufactured and batched', match: (t: TraceEvent[]) => hasEvent(t, 'MANUFACTURER') },
-  { key: 'distribution', label: 'Moved through distribution', match: (t: TraceEvent[]) => hasEvent(t, 'DISTRIBUTOR') },
+  { key: 'collection', label: 'Collected by an agent', match: (t: PublicTraceStep[]) => hasEvent(t, 'ACCEPTED') },
+  { key: 'nodal', label: 'Processed at a nodal centre', match: (t: PublicTraceStep[]) => hasEvent(t, 'NODAL') || hasEvent(t, 'PACKAGE') },
+  { key: 'testing', label: 'Quality tested', match: (t: PublicTraceStep[]) => hasEvent(t, 'TEST') },
+  { key: 'manufacturing', label: 'Manufactured and batched', match: (t: PublicTraceStep[]) => hasEvent(t, 'MANUFACTURER') },
+  { key: 'distribution', label: 'Moved through distribution', match: (t: PublicTraceStep[]) => hasEvent(t, 'DISTRIBUTOR') },
 ];
 
-function hasEvent(trace: TraceEvent[], needle: string): boolean {
-  return trace.some((t) => {
-    const label = `${t.eventType ?? ''} ${t.event ?? ''} ${t.type ?? ''}`.toUpperCase();
-    return label.includes(needle);
-  });
+function hasEvent(trace: PublicTraceStep[], needle: string): boolean {
+  return trace.some((t) => (t.action ?? '').toUpperCase().includes(needle));
 }
 
 export function ConsumerVerifyPage() {
@@ -61,7 +78,8 @@ export function ConsumerVerifyPage() {
   const navigate = useNavigate();
 
   const [verification, setVerification] = useState<ProductVerification | null>(null);
-  const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [trace, setTrace] = useState<PublicTraceStep[]>([]);
+  const [tests, setTests] = useState<PublicTest[]>([]);
   const [loading, setLoading] = useState(Boolean(qrToken));
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -72,11 +90,13 @@ export function ConsumerVerifyPage() {
     setError(null);
     Promise.all([
       api.get<ProductVerification>(`/public/products/${token}`, { auth: false }),
-      api.get<TraceEvent[]>(`/public/products/${token}/trace`, { auth: false }).catch(() => []),
+      api.get<PublicTraceStep[]>(`/public/products/${token}/trace`, { auth: false }).catch(() => []),
+      api.get<PublicTest[]>(`/public/products/${token}/tests`, { auth: false }).catch(() => []),
     ])
-      .then(([v, t]) => {
+      .then(([v, t, ts]) => {
         setVerification(v);
         setTrace(t || []);
+        setTests(ts || []);
       })
       .catch((err) =>
         setError(
@@ -158,6 +178,13 @@ export function ConsumerVerifyPage() {
                   </button>
                 </form>
 
+                <div className="divider">or browse the shelf</div>
+
+                <button type="button" className="btn btn-ghost btn-block" onClick={() => navigate('/shop')}>
+                  <Icon name="box" size={16} />
+                  See products available near you
+                </button>
+
                 {error && (
                   <div className="note note-danger" style={{ marginTop: 14, marginBottom: 0 }}>
                     <Icon name="alert" size={16} />
@@ -176,7 +203,7 @@ export function ConsumerVerifyPage() {
               { icon: 'sprout' as const, title: 'Origin', body: 'Where the lot was registered.' },
               { icon: 'shield' as const, title: 'Handling', body: 'Each custody transfer along the chain.' },
               { icon: 'flask' as const, title: 'Quality', body: 'Lab results against FSSAI limits.' },
-              { icon: 'link' as const, title: 'Ledger', body: 'Whether the record is anchored on-chain.' },
+              { icon: 'link' as const, title: 'Record', body: 'The full history kept for this product.' },
             ].map((item) => (
               <div key={item.title} className="check-row">
                 <span className="check-icon muted">
@@ -192,7 +219,7 @@ export function ConsumerVerifyPage() {
             ))}
           </div>
 
-          <p style={{ textAlign: 'center', marginTop: 22, fontSize: 12, color: '#6e7669' }}>
+          <p style={{ textAlign: 'center', marginTop: 22, fontSize: 12, color: 'var(--color-muted)' }}>
             AgriSafe · Supply chain traceability
           </p>
         </div>
@@ -264,10 +291,16 @@ export function ConsumerVerifyPage() {
   }));
 
   const retailReached = verification.retailerReceived;
+  const expired = verification.expiryDate
+    ? new Date(verification.expiryDate).getTime() < Date.now()
+    : false;
+  const qualityAssured = verification.qualityStatus === 'PASSED' && !isRecalled;
 
-  // The on-chain state is independent of the paper trail: a batch can have a
-  // complete trail and still never have been anchored.
+  // The chain state is independent of the paper trail. When the chain is
+  // switched off server-side the row is not shown at all — the record speaks
+  // for itself and nothing is claimed about anchoring.
   const chainStatus: BlockchainStatus = verification.blockchainStatus ?? 'NOT_ANCHORED';
+  const chainEnabled = chainStatus !== 'DISABLED';
   const blockchain = BLOCKCHAIN_DISPLAY[chainStatus] ?? BLOCKCHAIN_DISPLAY.NOT_ANCHORED;
   const chainTxHash =
     chainStatus === 'ANCHORED' && verification.blockchainTxHash ? verification.blockchainTxHash : null;
@@ -276,6 +309,13 @@ export function ConsumerVerifyPage() {
     <div className="verify-screen">
       <div className="verify-wrap">
         <div className="verify-hero">
+          <div className="verify-brand">
+            <span className="brand-mark">
+              <Logo size={16} />
+            </span>
+            AgriSafe
+          </div>
+
           <div className={`seal ${tone}`}>
             <div className="seal-inner">
               {isVerified ? (
@@ -300,11 +340,25 @@ export function ConsumerVerifyPage() {
           <h1 className="seal-title">{isVerified ? 'Product verified' : isRecalled ? 'Product recalled' : 'Not verified'}</h1>
           {verification.productName && <div className="seal-product">{verification.productName}</div>}
           {verification.manufacturer && <div className="seal-maker">{verification.manufacturer}</div>}
+          {qualityAssured && (
+            <div className="qa-stamp">
+              <Icon name="shield" size={13} strokeWidth={2.6} />
+              Certified safe · quality assured batch
+            </div>
+          )}
         </div>
 
         {verification.reason && (
           <Note tone="danger">
             <strong>Reason.</strong> {humanize(verification.reason)}
+          </Note>
+        )}
+
+        {expired && verification.expiryDate && (
+          <Note tone="danger">
+            <strong>Best before date passed.</strong> This pack was best before{' '}
+            {new Date(verification.expiryDate).toLocaleDateString('en-IN')}. Check the pack
+            before use.
           </Note>
         )}
 
@@ -318,7 +372,7 @@ export function ConsumerVerifyPage() {
               <Icon name={isVerified ? 'check' : 'x'} size={13} strokeWidth={2.4} />
             </span>
             <span className="check-label">Authenticity</span>
-            <span className="check-note">{isVerified ? 'Confirmed on the ledger' : 'No matching record'}</span>
+            <span className="check-note">{isVerified ? 'Confirmed in the AgriSafe record' : 'No matching record'}</span>
           </div>
 
           {verification.qualityStatus && (
@@ -331,31 +385,33 @@ export function ConsumerVerifyPage() {
             </div>
           )}
 
-          <div className="check-row">
-            <span className={`check-icon ${blockchain.tone}`}>
-              <Icon name={blockchain.icon} size={13} strokeWidth={2.4} />
-            </span>
-            <span className="check-label">Blockchain record</span>
-            <span className="check-note">
-              {blockchain.label}
-              {chainTxHash && (
-                <>
-                  {' · '}
-                  <a
-                    className="hint-mono"
-                    href={`${AMOY_EXPLORER}${chainTxHash}`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {chainTxHash.slice(0, 10)}…
-                  </a>
-                </>
-              )}
-            </span>
-          </div>
+          {chainEnabled && (
+            <div className="check-row">
+              <span className={`check-icon ${blockchain.tone}`}>
+                <Icon name={blockchain.icon} size={13} strokeWidth={2.4} />
+              </span>
+              <span className="check-label">Blockchain record</span>
+              <span className="check-note">
+                {blockchain.label}
+                {chainTxHash && (
+                  <>
+                    {' · '}
+                    <a
+                      className="hint-mono"
+                      href={`${AMOY_EXPLORER}${chainTxHash}`}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {chainTxHash.slice(0, 10)}…
+                    </a>
+                  </>
+                )}
+              </span>
+            </div>
+          )}
 
-          <div className="check-row" style={{ borderTop: '1px solid #f0ebde', marginTop: 4, paddingTop: 12 }}>
+          <div className="check-row" style={{ borderTop: '1px solid var(--color-line)', marginTop: 4, paddingTop: 12 }}>
             <span className={`check-icon ${retailReached ? 'ok' : 'warn'}`}>
               <Icon name={retailReached ? 'check' : 'info'} size={13} strokeWidth={2.4} />
             </span>
@@ -366,7 +422,91 @@ export function ConsumerVerifyPage() {
           <div className="hint" style={{ marginTop: 8 }}>
             {verification.traceEventCount} trace event{verification.traceEventCount === 1 ? '' : 's'} recorded.
           </div>
+
+          {(verification.farmName || verification.farmState || verification.originPlaces?.length || verification.batchId || verification.manufacturingDate || verification.expiryDate || verification.purityPercent != null) && (
+            <div style={{ marginTop: 14, borderTop: '1px solid var(--color-line)', paddingTop: 12 }}>
+              <div className="section-title" style={{ marginBottom: 6 }}>
+                Farm &amp; freshness
+              </div>
+              {verification.originPlaces && verification.originPlaces.length > 0 ? (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="sprout" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">
+                    {verification.originPlaces.length === 1 ? 'Origin' : 'Origins'}
+                  </span>
+                  <span className="check-note">{verification.originPlaces.join(' · ')}</span>
+                </div>
+              ) : verification.farmName && (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="sprout" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">Farm</span>
+                  <span className="check-note">
+                    {verification.farmName}
+                    {verification.farmState ? ` · ${verification.farmState}` : ''}
+                  </span>
+                </div>
+              )}
+              {verification.batchId && (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="factory" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">Production batch</span>
+                  <span className="check-note">{verification.batchId}</span>
+                </div>
+              )}
+              {verification.manufacturingDate && (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="factory" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">Manufactured</span>
+                  <span className="check-note">{new Date(verification.manufacturingDate).toLocaleDateString('en-IN')}</span>
+                </div>
+              )}
+              {verification.expiryDate && (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="clock" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">Best before</span>
+                  <span className="check-note">{new Date(verification.expiryDate).toLocaleDateString('en-IN')}</span>
+                </div>
+              )}
+              {verification.purityPercent != null && (
+                <div className="check-row">
+                  <span className="check-icon ok"><Icon name="shield" size={13} strokeWidth={2.4} /></span>
+                  <span className="check-label">Purity</span>
+                  <span className="check-note">{verification.purityPercent}% of tests passed</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
+
+        {tests.length > 0 && (
+          <div className="card card-pad" style={{ marginBottom: 12 }}>
+            <div className="section-title" style={{ marginBottom: 12 }}>
+              Tests on this product ({tests.length})
+            </div>
+            <div className="stack">
+              {tests.map((t, i) => (
+                <div key={`${t.standardName ?? 'test'}-${t.testedAt ?? i}-${i}`} className="row">
+                  <div className="row-main">
+                    <div className="row-id">{t.standardName || 'Quality test'}</div>
+                    <div className="row-sub">
+                      {t.measuredValue} {t.unit || ''}
+                      {t.minThreshold || t.maxThreshold
+                        ? ` · limit ${t.minThreshold ?? '—'}..${t.maxThreshold ?? '—'}`
+                        : ''}
+                      {' · '}
+                      {t.testedAt ? new Date(t.testedAt).toLocaleString('en-IN') : ''}
+                    </div>
+                  </div>
+                  <div className="row-side">
+                    <span className={`badge b-${t.result === 'PASS' ? 'success' : t.result === 'FAIL' ? 'danger' : 'warning'}`}>
+                      {t.result}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="card card-pad" style={{ marginBottom: 12 }}>
           <div className="section-title" style={{ marginBottom: 12 }}>
@@ -402,7 +542,7 @@ export function ConsumerVerifyPage() {
           </button>
         </div>
 
-        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: '#6e7669' }}>
+        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: 'var(--color-muted)' }}>
           AgriSafe · Supply chain traceability
         </p>
       </div>

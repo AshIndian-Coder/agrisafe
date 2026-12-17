@@ -13,7 +13,7 @@ export function GovernmentDashboard() {
   const [flags, setFlags] = useState<Flag[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [resolveFlagId, setResolveFlagId] = useState<number | null>(null);
+  const [resolveFlagId, setResolveFlagId] = useState<string | null>(null);
   const [resolveText, setResolveText] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -35,9 +35,9 @@ export function GovernmentDashboard() {
     fetchFlags();
   }, []);
 
-  const startResolve = (flagId: number) => {
+  const startResolve = (flagId: string) => {
     setResolveFlagId(flagId);
-    setResolveText('');
+    setError(null);
     setShowPin(true);
   };
 
@@ -49,9 +49,10 @@ export function GovernmentDashboard() {
         query: { resolution: resolveText.trim() },
       });
       setShowPin(false);
-      fetchFlags();
+      setResolveText('');
+      setResolveFlagId(null);
+      void fetchFlags();
     } catch (err) {
-      setShowPin(false);
       setError(err instanceof ApiError ? err.message : 'Resolution failed');
     } finally {
       setResolving(false);
@@ -86,8 +87,8 @@ export function GovernmentDashboard() {
                 <div className="card card-pad">
                   <div className="flex-between" style={{ marginBottom: 8 }}>
                     <div className="row-main">
-                      <div className="row-id" style={{ fontFamily: 'Inter', fontSize: 15 }}>
-                        Flag #{flag.id}
+                      <div className="row-id" style={{ fontFamily: 'inherit', fontSize: 15 }}>
+                        Flag #{flag.flagId ?? flag.id}
                         {flag.flagType && <span className="hint-mono" style={{ marginLeft: 8 }}>{flag.flagType}</span>}
                       </div>
                       {flag.description && <div className="row-sub">{flag.description}</div>}
@@ -106,9 +107,9 @@ export function GovernmentDashboard() {
                     <div>
                       <input
                         className="input"
-                        value={resolveFlagId === flag.id ? resolveText : ''}
+                        value={resolveFlagId === (flag.flagId ?? String(flag.id)) ? resolveText : ''}
                         onChange={(e) => {
-                          setResolveFlagId(flag.id);
+                          setResolveFlagId(flag.flagId ?? String(flag.id));
                           setResolveText(e.target.value);
                         }}
                         placeholder="Resolution notes — what was the outcome?"
@@ -116,8 +117,8 @@ export function GovernmentDashboard() {
                       />
                       <Button
                         size="sm"
-                        onClick={() => startResolve(flag.id)}
-                        disabled={!resolveText.trim() || resolveFlagId !== flag.id}
+                        onClick={() => startResolve(flag.flagId ?? String(flag.id))}
+                        disabled={!resolveText.trim() || resolveFlagId !== (flag.flagId ?? String(flag.id))}
                         icon="check"
                       >
                         Resolve · PIN
@@ -141,10 +142,11 @@ export function GovernmentDashboard() {
       <PinConfirm
         open={showPin}
         title="Resolve flag"
-        subtitle={`Resolve flag #${resolveFlagId}. This is a permanent administrative action.`}
+        subtitle={`Resolve flag #${resolveFlagId} with notes: "${resolveText.trim()}". This is a permanent administrative action.`}
         onConfirm={handlePinConfirm}
         onCancel={() => setShowPin(false)}
         loading={resolving}
+        error={error}
       />
     </div>
   );
