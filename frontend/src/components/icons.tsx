@@ -36,7 +36,8 @@ export type IconName =
   | 'link'
   | 'blocks'
   | 'refresh'
-  | 'bulb';
+  | 'bulb'
+  | 'switchCamera';
 
 const PATHS: Record<IconName, string[]> = {
   dashboard: ['M4 4h7v7H4z', 'M13 4h7v4h-7z', 'M13 10h7v10h-7z', 'M4 13h7v7H4z'],
@@ -71,6 +72,13 @@ const PATHS: Record<IconName, string[]> = {
   blocks: ['M4 4h7v7H4z', 'M13 4h7v7h-7z', 'M4 13h7v7H4z', 'M13 13h7v7h-7z'],
   refresh: ['M20 11a8 8 0 1 0-2.3 6.3', 'M20 5v6h-6'],
   bulb: ['M9 18h6', 'M10 22h4', 'M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z'],
+  switchCamera: [
+    'M4 7h3l1.6-2h6.8L17 7h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z',
+    'M15.6 11.9a3.6 3.6 0 0 1-6.4 2.2',
+    'M8.4 12.1a3.6 3.6 0 0 1 6.4-2.2',
+    'M14.8 8.2v1.9h-1.9',
+    'M9.2 15.8v-1.9h1.9',
+  ],
 };
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {

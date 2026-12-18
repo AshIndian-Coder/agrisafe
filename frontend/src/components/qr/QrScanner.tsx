@@ -4,8 +4,9 @@
  * Robustness notes (this is the field-critical path):
  * - unique DOM id per instance, so mounting/unmounting several scanners
  *   never collides ("qr-reader" was reused globally and broke re-open);
- * - enumerates cameras and prefers a rear/environment camera, falling back
- *   to any camera (laptop webcams, permission quirks);
+ * - enumerates cameras and prefers a rear/environment camera, with a
+ *   front/back switch when the device has both (laptop webcams, permission
+ *   quirks); falls back to any camera;
  * - native BarcodeDetector fast path when available (html5-qrcode uses it),
  *   20fps and a large scan box so a QR shown on another screen is detected.
  */
@@ -48,6 +49,8 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [torchOn, setTorchOn] = useState(false);
   const [torchUsable, setTorchUsable] = useState(true);
+  const [facing, setFacing] = useState<'environment' | 'user'>('environment');
+  const [canFlip, setCanFlip] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileBusy, setFileBusy] = useState(false);
   const rawId = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -151,7 +154,7 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
         //    is stopped immediately; start() below re-acquires the camera.
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
+            video: { facingMode: { ideal: facing } },
             audio: false,
           });
           stream.getTracks().forEach((t) => t.stop());
@@ -164,11 +167,14 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
 
         // 2) Enumerate now that permission exists.
         let rearId: string | undefined;
+        let frontId: string | undefined;
         let firstId: string | undefined;
         try {
           const cameras = await Html5Qrcode.getCameras();
           rearId = cameras.find((c) => /back|rear|environment/i.test(c.label))?.id;
+          frontId = cameras.find((c) => /front|face|user/i.test(c.label))?.id;
           firstId = cameras[0]?.id;
+          if (!cancelled) setCanFlip(cameras.length > 1);
         } catch {
           /* fall through to facingMode candidates */
         }
@@ -215,12 +221,15 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
         // 3) Try cameras in order of preference. Each candidate gets a FRESH
         //    scanner instance: html5-qrcode cannot restart an instance whose
         //    start() failed, and reusing one poisoned every fallback.
+        const preferredId = facing === 'user' ? frontId : rearId;
+        const otherId = facing === 'user' ? rearId : frontId;
         const candidates: Array<string | MediaTrackConstraints> = [];
-        if (rearId) candidates.push(rearId);
-        candidates.push({ facingMode: { exact: 'environment' } });
-        if (firstId && firstId !== rearId) candidates.push(firstId);
-        candidates.push({ facingMode: 'environment' });
-        candidates.push({ facingMode: 'user' });
+        if (preferredId) candidates.push(preferredId);
+        candidates.push({ facingMode: { exact: facing } });
+        if (firstId && firstId !== preferredId) candidates.push(firstId);
+        if (otherId && otherId !== preferredId && otherId !== firstId) candidates.push(otherId);
+        candidates.push({ facingMode: facing });
+        candidates.push({ facingMode: facing === 'user' ? 'environment' : 'user' });
         candidates.push(true as unknown as MediaTrackConstraints);
 
         const seen = new Set<string>();
@@ -297,7 +306,7 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
     // Callbacks are read through refs (onScanRef/onErrorRef); re-running this
     // effect on callback identity would restart the camera mid-scan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, elementId, stopScanner]);
+  }, [active, elementId, stopScanner, facing]);
 
   if (!active) return null;
 
@@ -318,6 +327,19 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
         <Icon name="scan" size={15} style={{ verticalAlign: '-3px', marginRight: 6 }} />
         Hold the QR code inside the frame
       </div>
+
+      {canFlip && (
+        <button
+          type="button"
+          className="qr-close"
+          style={{ left: 12, right: 'auto' }}
+          onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
+          aria-label={facing === 'environment' ? 'Switch to front camera' : 'Switch to back camera'}
+          title={facing === 'environment' ? 'Switch to front camera' : 'Switch to back camera'}
+        >
+          <Icon name="switchCamera" size={17} />
+        </button>
+      )}
 
       {torchUsable && (
         <button
