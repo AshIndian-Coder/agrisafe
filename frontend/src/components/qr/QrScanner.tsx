@@ -37,6 +37,7 @@ function friendlyError(err: unknown): string {
 
 export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) {
   const scannerRef = useRef<{ stop: () => Promise<void>; clear: () => void } | null>(null);
+  const stoppingRef = useRef<Promise<void> | null>(null);
   const firedRef = useRef(false);
   // Latest callbacks via refs: the camera effect must not restart when the
   // parent re-renders, but a decode must always invoke the freshest handler
@@ -121,7 +122,7 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
 
   useEffect(() => {
     if (!active) {
-      void stopScanner();
+      stoppingRef.current = stopScanner();
       return;
     }
 
@@ -144,6 +145,13 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
           /* ignore */
         }
       };
+
+      try {
+        await stoppingRef.current;
+      } catch {
+        /* previous session already gone */
+      }
+      await delay(80);
 
       try {
         const { Html5Qrcode } = await import('html5-qrcode');
@@ -169,33 +177,23 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
         let rearId: string | undefined;
         let frontId: string | undefined;
         let firstId: string | undefined;
+        let canSwitch = false;
         try {
           const cameras = await Html5Qrcode.getCameras();
           rearId = cameras.find((c) => /back|rear|environment/i.test(c.label))?.id;
           frontId = cameras.find((c) => /front|face|user/i.test(c.label))?.id;
           firstId = cameras[0]?.id;
-          if (!cancelled) setCanFlip(cameras.length > 1);
+          canSwitch = cameras.length > 1;
+          if (!cancelled) setCanFlip(canSwitch);
         } catch {
           /* fall through to facingMode candidates */
         }
         if (cancelled) return;
 
-        const config = {
-          fps: 24,
-          qrbox: (w: number, h: number) => {
-            const side = Math.floor(Math.min(w, h) * 0.75);
-            return { width: side, height: side };
-          },
-          disableFlip: false,
-          // 720p is the sweet spot: ZXing decodes each frame several times
-          // faster than at 2K, so far more frames are actually examined per
-          // second (detection is decode-throughput-bound, not resolution-
-          // bound). Ideal-only so weak cameras still start.
-          videoConstraints: {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 },
-          } as MediaTrackConstraints,
+        const base: MediaTrackConstraints = {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
         };
 
         const onDecode = (decodedText: string) => {
@@ -218,19 +216,30 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
           }
         };
 
-        // 3) Try cameras in order of preference. Each candidate gets a FRESH
-        //    scanner instance: html5-qrcode cannot restart an instance whose
-        //    start() failed, and reusing one poisoned every fallback.
+        // 3) Try cameras in order of preference.
+        //
+        //    IMPORTANT: html5-qrcode IGNORES the cameraIdOrConfig argument
+        //    whenever config.videoConstraints is present (see
+        //    Html5Qrcode.prototype.start -> areVideoConstraintsEnabled ?
+        //    internalConfig.videoConstraints : createVideoConstraints(...)).
+        //    So the camera selector (facingMode / deviceId) must live INSIDE
+        //    videoConstraints — passing it only as the first argument
+        //    silently opened the browser's default front camera on phones.
+        //
+        //    Each candidate gets a FRESH scanner instance: html5-qrcode
+        //    cannot restart an instance whose start() failed.
         const preferredId = facing === 'user' ? frontId : rearId;
         const otherId = facing === 'user' ? rearId : frontId;
-        const candidates: Array<string | MediaTrackConstraints> = [];
-        if (preferredId) candidates.push(preferredId);
-        candidates.push({ facingMode: { exact: facing } });
-        if (firstId && firstId !== preferredId) candidates.push(firstId);
-        if (otherId && otherId !== preferredId && otherId !== firstId) candidates.push(otherId);
-        candidates.push({ facingMode: facing });
-        candidates.push({ facingMode: facing === 'user' ? 'environment' : 'user' });
-        candidates.push(true as unknown as MediaTrackConstraints);
+        const candidates: MediaTrackConstraints[] = [
+          { ...base, facingMode: { exact: facing } },
+        ];
+        if (preferredId) candidates.push({ ...base, deviceId: { exact: preferredId } });
+        candidates.push({ ...base, facingMode: { ideal: facing } });
+        if (firstId && firstId !== preferredId) candidates.push({ ...base, deviceId: { exact: firstId } });
+        if (otherId && otherId !== preferredId && otherId !== firstId) {
+          candidates.push({ ...base, deviceId: { exact: otherId } });
+        }
+        candidates.push({ ...base });
 
         const seen = new Set<string>();
         let lastError: unknown = null;
@@ -238,7 +247,7 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
 
         for (const candidate of candidates) {
           if (cancelled) return;
-          const dupeKey = typeof candidate === 'string' ? candidate : JSON.stringify(candidate);
+          const dupeKey = JSON.stringify(candidate);
           if (seen.has(dupeKey)) continue;
           seen.add(dupeKey);
 
@@ -248,8 +257,22 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
           });
           scannerRef.current = scanner;
 
+          // 720p is the sweet spot: ZXing decodes each frame faster than at
+          // 2K, so far more frames are examined per second. Camera selector
+          // sits alongside the ideal resolution because html5-qrcode reads
+          // the whole videoConstraints object here.
+          const config = {
+            fps: 24,
+            qrbox: (w: number, h: number) => {
+              const side = Math.floor(Math.min(w, h) * 0.75);
+              return { width: side, height: side };
+            },
+            disableFlip: false,
+            videoConstraints: candidate,
+          };
+
           try {
-            await scanner.start(candidate as never, config, onDecode, () => {});
+            await scanner.start({ facingMode: facing }, config, onDecode, () => {});
           } catch (err) {
             lastError = err;
             await stopQuietly(scanner);
@@ -264,15 +287,36 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
             if (scannerRef.current === scanner) scannerRef.current = null;
             return;
           }
+
+          const videoEl = wrapRef.current?.querySelector<HTMLVideoElement>('video');
+          const track =
+            videoEl?.srcObject instanceof MediaStream ? videoEl.srcObject.getVideoTracks()[0] : undefined;
+
+          // On a multi-camera phone, never silently accept the wrong lens
+          // (e.g. asking for the rear camera and landing on the front one
+          // again). Only enforced when the browser reports facingMode.
+          let actualFacing: string | undefined;
+          try {
+            const settings = track?.getSettings?.() as { facingMode?: string } | undefined;
+            actualFacing = settings?.facingMode;
+          } catch {
+            /* settings unavailable on this browser */
+          }
+          if (canSwitch && actualFacing && actualFacing !== facing) {
+            lastError = new Error(`Requested ${facing} camera but opened ${actualFacing}`);
+            await stopQuietly(scanner);
+            if (scannerRef.current === scanner) scannerRef.current = null;
+            if (cancelled) return;
+            await delay(180);
+            continue;
+          }
+
           started = true;
 
           // 4) Autofocus/exposure as a post-start best effort only — putting
           //    them in the initial constraints made start() fail outright on
           //    cameras that reject them.
           try {
-            const video = wrapRef.current?.querySelector<HTMLVideoElement>('video');
-            const track =
-              video?.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks()[0] : undefined;
             if (track) {
               void track
                 .applyConstraints({
@@ -301,7 +345,7 @@ export function QrScanner({ onScan, onError, active, onClose }: QrScannerProps) 
 
     return () => {
       cancelled = true;
-      void stopScanner();
+      stoppingRef.current = stopScanner();
     };
     // Callbacks are read through refs (onScanRef/onErrorRef); re-running this
     // effect on callback identity would restart the camera mid-scan.
